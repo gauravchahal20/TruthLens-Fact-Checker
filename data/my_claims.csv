@@ -1,0 +1,11 @@
+claim,label,lang,notes
+ताजमहल आगरा में स्थित है।,SUPPORTED,hi,EXAMPLE - verify before use
+भारत की राजधानी नई दिल्ली है।,SUPPORTED,hi,EXAMPLE - verify before use
+सूर्य एक तारा है।,SUPPORTED,hi,EXAMPLE - verify before use
+भारत की राजधानी मुंबई है।,REFUTED,hi,EXAMPLE - verify before use
+माउंट एवरेस्ट अफ्रीका में स्थित है।,REFUTED,hi,EXAMPLE - verify before use
+चंद्रमा पृथ्वी से बड़ा है।,REFUTED,hi,EXAMPLE - verify before use
+ਅੰਮ੍ਰਿਤਸਰ ਵਿੱਚ ਸ੍ਰੀ ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਸਥਿਤ ਹੈ।,SUPPORTED,pa,EXAMPLE - verify before use
+ਚੰਡੀਗੜ੍ਹ ਪੰਜਾਬ ਅਤੇ ਹਰਿਆਣਾ ਦੀ ਸਾਂਝੀ ਰਾਜਧਾਨੀ ਹੈ।,SUPPORTED,pa,EXAMPLE - verify before use
+ਚੰਡੀਗੜ੍ਹ ਹਿਮਾਚਲ ਪ੍ਰਦੇਸ਼ ਦੀ ਰਾਜਧਾਨੀ ਹੈ।,REFUTED,pa,EXAMPLE - verify before use
+ਧਰਤੀ ਸੂਰਜ ਦੁਆਲੇ ਨਹੀਂ ਘੁੰਮਦੀ।,REFUTED,pa,EXAMPLE - verify before use

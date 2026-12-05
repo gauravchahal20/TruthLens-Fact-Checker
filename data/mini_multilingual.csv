@@ -1,0 +1,35 @@
+claim,label,lang
+The Eiffel Tower is located in Paris.,SUPPORTED,en
+Mahatma Gandhi was born in Porbandar.,SUPPORTED,en
+Chandigarh was designed by the architect Le Corbusier.,SUPPORTED,en
+Water boils at 100 degrees Celsius at standard atmospheric pressure.,SUPPORTED,en
+The Sun is a star.,SUPPORTED,en
+India gained independence from British rule in 1947.,SUPPORTED,en
+The Great Wall of China is visible from space with the naked eye.,REFUTED,en
+The capital of Australia is Sydney.,REFUTED,en
+Mount Everest is located in Africa.,REFUTED,en
+Vaccines cause autism.,REFUTED,en
+Humans only use 10 percent of their brains.,REFUTED,en
+The Taj Mahal is located in Delhi.,REFUTED,en
+Rohan Mehta of Sector 17 Chandigarh ate a paratha for breakfast on 3 March 2019.,NOT_ENOUGH_INFO,en
+The mayor of the fictional town of Zorbleton signed the Glimmer Accord in 2031.,NOT_ENOUGH_INFO,en
+A shopkeeper in Ludhiana sold exactly 312 notebooks on 9 August 2021.,NOT_ENOUGH_INFO,en
+ताजमहल आगरा में स्थित है।,SUPPORTED,hi
+भारत की राजधानी नई दिल्ली है।,SUPPORTED,hi
+महात्मा गांधी का जन्म पोरबंदर में हुआ था।,SUPPORTED,hi
+सूर्य एक तारा है।,SUPPORTED,hi
+पानी का रासायनिक सूत्र H2O है।,SUPPORTED,hi
+भारत की राजधानी मुंबई है।,REFUTED,hi
+माउंट एवरेस्ट अफ्रीका में स्थित है।,REFUTED,hi
+चंद्रमा पृथ्वी से बड़ा है।,REFUTED,hi
+टीकों से ऑटिज़्म होता है।,REFUTED,hi
+महात्मा गांधी का जन्म दिल्ली में हुआ था।,REFUTED,hi
+ताजमहल दिल्ली में स्थित है।,REFUTED,hi
+चंडीगढ़ के सेक्टर 17 के रोहन मेहता ने 3 मार्च 2019 को नाश्ते में पराठा खाया था।,NOT_ENOUGH_INFO,hi
+काल्पनिक शहर ज़ोरबलटन के महापौर ने 2031 में ग्लिमर समझौते पर हस्ताक्षर किए।,NOT_ENOUGH_INFO,hi
+ਅੰਮ੍ਰਿਤਸਰ ਵਿੱਚ ਸ੍ਰੀ ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਸਥਿਤ ਹੈ।,SUPPORTED,pa
+ਚੰਡੀਗੜ੍ਹ ਪੰਜਾਬ ਅਤੇ ਹਰਿਆਣਾ ਦੀ ਸਾਂਝੀ ਰਾਜਧਾਨੀ ਹੈ।,SUPPORTED,pa
+ਸਤਲੁਜ ਦਰਿਆ ਪੰਜਾਬ ਵਿੱਚੋਂ ਲੰਘਦਾ ਹੈ।,SUPPORTED,pa
+ਚੰਡੀਗੜ੍ਹ ਹਿਮਾਚਲ ਪ੍ਰਦੇਸ਼ ਦੀ ਰਾਜਧਾਨੀ ਹੈ।,REFUTED,pa
+ਧਰਤੀ ਸੂਰਜ ਦੁਆਲੇ ਨਹੀਂ ਘੁੰਮਦੀ।,REFUTED,pa
+ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਦਿੱਲੀ ਵਿੱਚ ਸਥਿਤ ਹੈ।,REFUTED,pa

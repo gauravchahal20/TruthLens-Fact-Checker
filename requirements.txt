@@ -1,0 +1,8 @@
+google-genai
+requests
+ddgs
+streamlit
+python-dotenv
+# Optional but recommended (multilingual reranking). Heavy download (~1 GB with PyTorch).
+# If you skip it, TruthLens falls back to lexical similarity automatically.
+sentence-transformers

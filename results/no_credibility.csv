@@ -1,0 +1,63 @@
+claim,lang,gold,label,pred,raw_conf,cal_conf,abstained,debated,calls
+Simon Cowell is someone that donates money to certain causes.,en,SUPPORTED,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Kareem Abdul-Jabbar plays basketball.,en,SUPPORTED,REFUTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+Global warming will result in the expansion of permafrost.,en,REFUTED,REFUTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+American Library Association is anything except a library association.,en,REFUTED,SUPPORTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+Edgar Wright is a Gemini.,en,NOT_ENOUGH_INFO,REFUTED,REFUTED,1.0,0.6914,0,0,2
+The Wallace is a work of poetry.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+No Way Out was canceled in 1997.,en,NOT_ENOUGH_INFO,REFUTED,REFUTED,1.0,0.6914,0,0,2
+Angelsberg is the largest city in Luxembourg.,en,NOT_ENOUGH_INFO,REFUTED,REFUTED,1.0,0.6914,0,1,5
+Anthony Scaramucci is not an author.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,0,2
+Nestor Carbonell was in two movies.,en,SUPPORTED,REFUTED,REFUTED,1.0,0.6914,0,0,2
+Heavy Metal music was first developed in the United Kingdom.,en,NOT_ENOUGH_INFO,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Kim Jong-il has reached a stage of biological function.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,0.0,0.5012,0,0,2
+Ludwig van Beethoven was taught by his father Johann.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+The Boeing 767 is used for cargo transport.,en,NOT_ENOUGH_INFO,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Sky UK is a company which serves a sovereign country in western Asia.,en,NOT_ENOUGH_INFO,REFUTED,REFUTED,1.0,0.6914,0,1,5
+Salman Rushdie wrote a novel in English in 1981.,en,NOT_ENOUGH_INFO,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Chris Eubank Jr. was born.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Fred Seibert has a career as a blues record producer.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Sarah Hyland attended a public school in Chinatown.,en,REFUTED,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,0.95,0.6828,0,0,2
+Kellogg's products are only manufactured in one country.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,0,2
+Vic Mensa has been nominated for an award.,en,SUPPORTED,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Simón Bolívar was a secretary and police officer.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,1.0,0.6914,0,0,2
+Guns N' Roses is a Californian hard rock band.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Middle-earth was created by a Canadian writer.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,1,5
+Brazilian jiu-jitsu includes grappling.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+The Burj Khalifa is in disuse.,en,NOT_ENOUGH_INFO,REFUTED,REFUTED,1.0,0.6914,0,0,2
+Samsung entered the entertainment industries in Japan and China.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,1.0,0.6914,0,0,2
+Nicholas Brody is the father of Nick.,en,NOT_ENOUGH_INFO,REFUTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Franchising is regulated in the United Kingdom.,en,NOT_ENOUGH_INFO,SUPPORTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+French Indochina was officially known as Mario after 1947.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,0,2
+John Dolmayan is Armenian-American.,en,SUPPORTED,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Tim McGraw had a supporting role in the Watergate scandal.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,1.0,0.6914,0,0,2
+Bradley Fuller partnered with Andrew Form.,en,SUPPORTED,SUPPORTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+Five major windstorms have hit Stanley Park in the past 100 years.,en,NOT_ENOUGH_INFO,REFUTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Garden State was barely at an annual festival.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,0.95,0.6828,0,0,2
+Mercedes-Benz is an automobile driver.,en,NOT_ENOUGH_INFO,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+There is a person who acts named Ian Brennan.,en,SUPPORTED,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,0.0,0.5012,0,0,2
+San Diego Comic-Con was founded as the Lone Star State Comic Book Convention.,en,REFUTED,REFUTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+Catherine Hardwicke has done production design for television shows.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,0.95,0.6828,0,0,2
+Easy A is an American teen comedy film from 2010.,en,SUPPORTED,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Scandal refuses to play rock music.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,1,5
+Savages was created in 1954.,en,REFUTED,REFUTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+The New England Patriots failed to reach seven Super Bowls.,en,REFUTED,REFUTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Pythagoras wasn't a philosopher.,en,REFUTED,SUPPORTED,NOT_ENOUGH_INFO,0.9,0.674,1,0,2
+Road House is a movie.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Buffy Summers has been portrayed by an actress.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+The Republic of Macedonia is far from the Balkan Peninsula.,en,REFUTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+The Hunchback of Notre Dame is based off of a book.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Francis I of France was the first King of France from the Angoulême branch of the House of Valois.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Annette Badland has yet to be in a soap opera.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,0,2
+Matt Bomer has a middle name.,en,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+Homo sapiens are considered extinct on the IUCN Red List.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,1,5
+Private Lives is a two act comedy from 1930.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,1,5
+Caesar is a play.,en,SUPPORTED,SUPPORTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+"Otto I, Holy Roman Emperor ended the Bulgarian invasions.",en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,1.0,0.6914,0,0,2
+Simon Pegg is a dancer.,en,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,NOT_ENOUGH_INFO,0.95,0.6828,0,0,2
+Meteora is Linkin Park's third studio album.,en,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,1,5
+ताजमहल आगरा में स्थित है।,hi,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+सूर्य एक तारा है।,hi,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
+माउंट एवरेस्ट अफ्रीका में स्थित है।,hi,REFUTED,REFUTED,REFUTED,1.0,0.6914,0,0,2
+चंद्रमा पृथ्वी से बड़ा है।,hi,REFUTED,REFUTED,NOT_ENOUGH_INFO,0.95,0.6828,1,0,2
+ਅੰਮ੍ਰਿਤਸਰ ਵਿੱਚ ਸ੍ਰੀ ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਸਥਿਤ ਹੈ।,pa,SUPPORTED,SUPPORTED,SUPPORTED,1.0,0.6914,0,0,2
