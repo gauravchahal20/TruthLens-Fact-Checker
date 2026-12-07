@@ -114,12 +114,11 @@ TruthLens-Fact-Checker/
 
 ### Optional Fallback & Multi-User Web Deployment (BYOK)
 
-In the Streamlit web app ([`frontend/app.py`](frontend/app.py)), visitors can bring **their own API key** from any supported provider right in the top bar:
+In the Streamlit web app ([`frontend/app.py`](frontend/app.py)), visitors can bring **their own API key** from **15+ LLM providers** right in the top bar:
 - **Gemini** (Google AI Studio — text claims + image OCR)
-- **Groq** (`https://api.groq.com/openai/v1`)
-- **OpenAI** (`https://api.openai.com/v1`)
-- **OpenRouter** (`https://openrouter.ai/api/v1`)
-- **Custom OpenAI-compatible** (Cerebras, Together, Ollama, vLLM, etc.)
+- **OpenAI**, **Anthropic (Claude)**
+- **Groq**, **Cerebras**, **DeepSeek**, **Mistral**, **OpenRouter**, **Together AI**, **xAI (Grok)**, **Hugging Face**, **NVIDIA NIM**, **Fireworks AI**, **Perplexity**
+- **Custom OpenAI-compatible** (Ollama, LM Studio, vLLM, LocalAI, etc.)
 
 Keys stay strictly inside each visitor's browser session (`st.session_state`), with per-API-key rate limiting, thread-safe WAL SQLite caching, and shared read-only embedding weights so one server handles many independent users safely. For public hosting (e.g. Streamlit Community Cloud with entrypoint `frontend/app.py`), leave `.env` unset or set `TRUTHLENS_PUBLIC_BYOK=1` to require every user to supply their own key.
 

@@ -87,10 +87,13 @@ class LLM:
     def current_model(self):
         if self.provider == "gemini":
             return self.cfg.model
+        if self.provider == "anthropic":
+            return (getattr(self.cfg, "openai_model", None) or os.getenv("ANTHROPIC_MODEL") or "claude-3-5-haiku-latest").strip()
         return (getattr(self.cfg, "openai_model", None) or os.getenv("OPENAI_MODEL") or "").strip()
 
     def _resolve_gemini_key(self):
-        return (getattr(self.cfg, "api_key", None) or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+        cfg_key = getattr(self.cfg, "api_key", None) if getattr(self.cfg, "provider", "gemini") == "gemini" else None
+        return (cfg_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
 
     def _get_client(self):
         key = self._resolve_gemini_key()
@@ -158,6 +161,13 @@ class LLM:
                     self._fallback_time = time.time()
                     return self._call_openai_compatible(prompt)
                 raise
+        elif self.provider == "anthropic":
+            if image:
+                raise RuntimeError(
+                    "Multimodal image input (extract_from_image) is supported on Gemini only; "
+                    "switch provider to Gemini or paste the claim as text."
+                )
+            return self._call_anthropic(prompt)
         else:
             if image:
                 raise RuntimeError(
@@ -256,3 +266,41 @@ class LLM:
         data = resp.json()
         content = data["choices"][0]["message"]["content"]
         return parse_json(content)
+
+    def _call_anthropic(self, prompt):
+        base_url = (getattr(self.cfg, "openai_base_url", None) or "https://api.anthropic.com/v1").strip().rstrip("/")
+        model = self.current_model
+        api_key = (getattr(self.cfg, "api_key", None) or getattr(self.cfg, "openai_api_key", None)
+                   or os.getenv("ANTHROPIC_API_KEY") or "").strip()
+        if not api_key:
+            raise RuntimeError("Anthropic API key is required. Add your key in the top bar.")
+
+        url = base_url if base_url.endswith("/messages") else f"{base_url}/messages"
+        headers = {
+            "Content-Type": "application/json",
+            "x-api-key": api_key,
+            "anthropic-version": "2023-06-01",
+        }
+        payload = {
+            "model": model,
+            "max_tokens": 2048,
+            "temperature": 0.0,
+            "system": "Respond with strictly valid JSON only, no markdown fences or extra text.",
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        wait = _reserve_slot(f"anthropic:{base_url}", api_key, min(self.cfg.min_gap, 1.0))
+        if wait > 0:
+            time.sleep(wait)
+        self.network_calls += 1
+        resp = requests.post(url, json=payload, headers=headers, timeout=60)
+        if resp.status_code in (401, 403):
+            raise RuntimeError("API key is invalid or unauthorized for Anthropic. Check your key in the top bar.")
+        if resp.status_code == 429:
+            raise QuotaExhausted("Anthropic rate limit or quota exceeded (429). Wait a moment or check your key quota.")
+        if resp.status_code == 404:
+            raise RuntimeError(f"Model '{model}' not found on Anthropic. Check the model name.")
+        resp.raise_for_status()
+        data = resp.json()
+        blocks = data.get("content") or []
+        text = "".join(b.get("text", "") for b in blocks if isinstance(b, dict) and b.get("type") == "text")
+        return parse_json(text)

@@ -231,7 +231,7 @@ def api_status_bar(state, provider_label="", model_name="", masked_key=""):
         )
     return (
         '<div class="api-bar missing">'
-        '<span><b>⚠ API key not added</b> — Enter your own API key below (Gemini, Groq, OpenAI, OpenRouter, or custom LLM) '
+        '<span><b>⚠ API key not added</b> — Enter your own API key below (Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter, or custom LLM) '
         'to run live verification. Keys stay only in your browser session.</span>'
         '</div>'
     )

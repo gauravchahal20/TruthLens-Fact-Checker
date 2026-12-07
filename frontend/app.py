@@ -51,14 +51,6 @@ PROVIDER_PRESETS = {
         "key_optional": False,
         "help": "Free tier at https://aistudio.google.com/apikey — supports text claims & image OCR.",
     },
-    "Groq": {
-        "backend": "openai",
-        "base_url": "https://api.groq.com/openai/v1",
-        "default_model": "llama-3.3-70b-versatile",
-        "placeholder": "Paste your Groq API key (gsk_...)",
-        "key_optional": False,
-        "help": "Fast inference via https://console.groq.com/keys (OpenAI-compatible).",
-    },
     "OpenAI": {
         "backend": "openai",
         "base_url": "https://api.openai.com/v1",
@@ -66,6 +58,46 @@ PROVIDER_PRESETS = {
         "placeholder": "Paste your OpenAI API key (sk-...)",
         "key_optional": False,
         "help": "Standard OpenAI key from https://platform.openai.com/api-keys.",
+    },
+    "Anthropic (Claude)": {
+        "backend": "anthropic",
+        "base_url": "https://api.anthropic.com/v1",
+        "default_model": "claude-3-5-haiku-latest",
+        "placeholder": "Paste your Anthropic API key (sk-ant-...)",
+        "key_optional": False,
+        "help": "Claude Messages API key from https://console.anthropic.com/settings/keys.",
+    },
+    "Groq": {
+        "backend": "openai",
+        "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "placeholder": "Paste your Groq API key (gsk_...)",
+        "key_optional": False,
+        "help": "Ultra-fast free & paid tier via https://console.groq.com/keys.",
+    },
+    "Cerebras": {
+        "backend": "openai",
+        "base_url": "https://api.cerebras.ai/v1",
+        "default_model": "llama-3.3-70b",
+        "placeholder": "Paste your Cerebras API key (csk-...)",
+        "key_optional": False,
+        "help": "Fast free & paid inference via https://cloud.cerebras.ai.",
+    },
+    "DeepSeek": {
+        "backend": "openai",
+        "base_url": "https://api.deepseek.com/v1",
+        "default_model": "deepseek-chat",
+        "placeholder": "Paste your DeepSeek API key (sk-...)",
+        "key_optional": False,
+        "help": "DeepSeek Chat & Reasoner via https://platform.deepseek.com/api_keys.",
+    },
+    "Mistral": {
+        "backend": "openai",
+        "base_url": "https://api.mistral.ai/v1",
+        "default_model": "mistral-small-latest",
+        "placeholder": "Paste your Mistral API key",
+        "key_optional": False,
+        "help": "Mistral models via https://console.mistral.ai/api-keys.",
     },
     "OpenRouter": {
         "backend": "openai",
@@ -75,13 +107,61 @@ PROVIDER_PRESETS = {
         "key_optional": False,
         "help": "Access 100+ free & paid models via https://openrouter.ai/keys.",
     },
+    "Together AI": {
+        "backend": "openai",
+        "base_url": "https://api.together.xyz/v1",
+        "default_model": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+        "placeholder": "Paste your Together API key",
+        "key_optional": False,
+        "help": "Open-weights inference via https://api.together.ai/settings/api-keys.",
+    },
+    "xAI (Grok)": {
+        "backend": "openai",
+        "base_url": "https://api.x.ai/v1",
+        "default_model": "grok-3-mini",
+        "placeholder": "Paste your xAI API key (xai-...)",
+        "key_optional": False,
+        "help": "Grok models via https://console.x.ai.",
+    },
+    "Hugging Face": {
+        "backend": "openai",
+        "base_url": "https://router.huggingface.co/v1",
+        "default_model": "Qwen/Qwen2.5-72B-Instruct",
+        "placeholder": "Paste your Hugging Face token (hf_...)",
+        "key_optional": False,
+        "help": "Hugging Face Inference Router via https://huggingface.co/settings/tokens.",
+    },
+    "NVIDIA NIM": {
+        "backend": "openai",
+        "base_url": "https://integrate.api.nvidia.com/v1",
+        "default_model": "meta/llama-3.1-70b-instruct",
+        "placeholder": "Paste your NVIDIA NIM API key (nvapi-...)",
+        "key_optional": False,
+        "help": "Free developer credits via https://build.nvidia.com.",
+    },
+    "Fireworks AI": {
+        "backend": "openai",
+        "base_url": "https://api.fireworks.ai/inference/v1",
+        "default_model": "accounts/fireworks/models/llama-v3p3-70b-instruct",
+        "placeholder": "Paste your Fireworks API key (fw_...)",
+        "key_optional": False,
+        "help": "High-throughput inference via https://fireworks.ai/account/api-keys.",
+    },
+    "Perplexity": {
+        "backend": "openai",
+        "base_url": "https://api.perplexity.ai",
+        "default_model": "sonar",
+        "placeholder": "Paste your Perplexity API key (pplx-...)",
+        "key_optional": False,
+        "help": "Perplexity Sonar models via https://www.perplexity.ai/settings/api.",
+    },
     "Custom (Ollama / vLLM / Other)": {
         "backend": "openai",
         "base_url": "http://localhost:11434/v1",
         "default_model": "llama3.1",
         "placeholder": "Paste API key (optional for local Ollama)",
         "key_optional": True,
-        "help": "Any OpenAI-compatible /v1 endpoint (Cerebras, Together, Mistral, Ollama, vLLM).",
+        "help": "Any OpenAI-compatible /v1 endpoint (Ollama, LM Studio, vLLM, LocalAI, etc.).",
     },
 }
 
@@ -130,11 +210,24 @@ def _verify_live_key(backend: str, key: str, base_url: str, model: str):
         client = genai.Client(api_key=key)
         next(iter(client.models.list(config={"page_size": 1})), None)
         return True, "Gemini API key verified."
+    if backend == "anthropic":
+        resp = requests.get(
+            f"{base_url.rstrip('/')}/models",
+            headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
+            timeout=10,
+        )
+        if resp.status_code in (401, 403):
+            raise RuntimeError("Anthropic API key rejected (401/403). Please verify your key.")
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Anthropic returned HTTP {resp.status_code}. Check key or model name.")
+        return True, f"Anthropic key verified (model: {model})."
     url = f"{base_url.rstrip('/')}/models"
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     resp = requests.get(url, headers=headers, timeout=10)
     if resp.status_code in (401, 403):
         raise RuntimeError("API key rejected (401/403). Please verify your key.")
+    if resp.status_code in (404, 405):
+        return True, f"Key saved for {base_url} (model: {model}; endpoint does not expose /models)."
     if resp.status_code >= 400:
         raise RuntimeError(f"Endpoint returned HTTP {resp.status_code}. Check Base URL and Model name.")
     return True, f"Connected to {base_url} (model: {model})."
@@ -153,11 +246,11 @@ def get_session_pipeline(backend, api_key, base_url, model, use_debate, crosslin
     cfg = Config(
         model=model if backend == "gemini" and model else Config.model,
         provider=backend,
-        api_key=api_key if backend == "gemini" else None,
+        api_key=api_key if backend in ("gemini", "anthropic") else None,
         openai_api_key=api_key if backend == "openai" else None,
-        openai_base_url=base_url if backend == "openai" else None,
-        openai_model=model if backend == "openai" else None,
-        allow_fallback=False if backend == "openai" else None,
+        openai_base_url=base_url if backend in ("openai", "anthropic") else None,
+        openai_model=model if backend in ("openai", "anthropic") else None,
+        allow_fallback=False if backend != "gemini" else None,
         min_gap=float(os.getenv("GEMINI_MIN_GAP", "6.5")) if backend == "gemini" else 0.5,
         use_debate=use_debate,
         crosslingual=crosslingual,
@@ -331,8 +424,9 @@ else:
         m1, m2 = st.columns([2.2, 1.8], gap="small")
         entered_url = m1.text_input("Base URL", key="_ui_base_url", placeholder="https://api.groq.com/openai/v1")
         entered_model = m2.text_input("Model name", key="_ui_model", placeholder=preset["default_model"])
+        st.caption(preset["help"])
     else:
-        entered_url = ""
+        entered_url = preset["base_url"]
         m1, m2 = st.columns([1.6, 3.4], gap="small")
         entered_model = m1.text_input("Model", key="_ui_model", placeholder=preset["default_model"])
         m2.caption(preset["help"])

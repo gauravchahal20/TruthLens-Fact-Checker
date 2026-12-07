@@ -834,6 +834,36 @@ class FrontendTests(unittest.TestCase):
             if old_demo is not None:
                 os.environ["TRUTHLENS_DEMO"] = old_demo
 
+    def test_anthropic_native_provider_and_presets(self):
+        from unittest.mock import MagicMock, patch
+        from truthlens.llm import LLM
+        from frontend.app import PROVIDER_PRESETS
+
+        self.assertGreaterEqual(len(PROVIDER_PRESETS), 14)
+        for name, cfg_preset in PROVIDER_PRESETS.items():
+            self.assertIn(cfg_preset["backend"], ("gemini", "openai", "anthropic"), msg=name)
+            self.assertTrue(cfg_preset["default_model"], msg=name)
+
+        cfg = Config(
+            provider="anthropic",
+            api_key="sk-ant-test-key",
+            openai_base_url="https://api.anthropic.com/v1",
+            openai_model="claude-3-5-haiku-latest",
+            min_gap=0.0,
+        )
+        llm = LLM(cfg, DiskCache(":memory:"))
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.json.return_value = {"content": [{"type": "text", "text": '{"ok": true}'}]}
+        with patch("requests.post", return_value=fake_resp) as mock_post:
+            out = llm.json("test anthropic prompt")
+        self.assertEqual(out, {"ok": True})
+        self.assertEqual(mock_post.call_args[0][0], "https://api.anthropic.com/v1/messages")
+        self.assertEqual(mock_post.call_args[1]["headers"]["x-api-key"], "sk-ant-test-key")
+        with self.assertRaises(RuntimeError) as ctx:
+            llm.json("ocr", kind="image", image=(b"img", "image/png"))
+        self.assertIn("Gemini only", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()
