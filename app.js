@@ -197,7 +197,7 @@
     const sJson = await sRes.json();
     const titles = (sJson?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`);
+    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`);
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
     const rankOf = new Map(titles.map((t, idx) => [t.toLowerCase(), idx]));
