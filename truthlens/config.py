@@ -3,7 +3,7 @@
 Every ablation in the report is just a different Config, so experiments stay reproducible.
 """
 import os
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 try:  # load GEMINI_API_KEY etc. from a .env file if python-dotenv is installed
@@ -34,6 +34,11 @@ class Config:
     cache_path: str = os.getenv("TRUTHLENS_CACHE", ".cache/truthlens.sqlite")
     calibration_path: str = "results/calibration.json"
     allow_fallback: Optional[bool] = None  # None -> read LLM_FALLBACK env var; bool -> override
+    provider: str = "gemini"  # "gemini" | "openai" (OpenAI-compatible: Groq, OpenAI, OpenRouter, Ollama, etc.)
+    api_key: Optional[str] = field(default=None, repr=False)
+    openai_api_key: Optional[str] = field(default=None, repr=False)
+    openai_base_url: Optional[str] = None
+    openai_model: Optional[str] = None
 
     # --- method switches (these are the ablations) -------------------------------
     sources: str = "both"          # "both" | "wiki" | "web"

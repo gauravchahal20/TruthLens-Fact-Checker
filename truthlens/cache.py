@@ -15,7 +15,11 @@ class DiskCache:
         if path and path != ":memory:":
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(path or ":memory:", check_same_thread=False)
+        self._db = sqlite3.connect(path or ":memory:", timeout=30.0, check_same_thread=False)
+        if path and path != ":memory:":
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute("PRAGMA synchronous=NORMAL")
+            self._db.execute("PRAGMA busy_timeout=10000")
         self._db.execute("CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, val TEXT)")
         self._db.commit()
 
@@ -39,3 +43,7 @@ class DiskCache:
                 (key, json.dumps(value, ensure_ascii=False)),
             )
             self._db.commit()
+
+    def close(self):
+        with self._lock:
+            self._db.close()

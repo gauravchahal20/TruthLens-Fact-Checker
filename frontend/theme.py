@@ -97,6 +97,20 @@ h1,h2,h3,h4{font-weight:500 !important; letter-spacing:-.01em;}
 }
 .stTextArea textarea:focus{outline:none !important; box-shadow:0 0 0 3px rgba(224,102,143,.25) !important;}
 .stTextArea textarea::placeholder{color:#a59cad;}
+.stTextInput input{
+  background:rgba(255,255,255,.88) !important; border:1.5px solid #fff !important; border-radius:16px !important;
+  color:var(--ink) !important; font-size:.9rem !important;
+}
+.stTextInput input::placeholder{color:#a59cad !important;}
+.api-bar{
+  display:flex; align-items:center; justify-content:space-between; gap:.8rem; flex-wrap:wrap;
+  border-radius:20px; padding:.7rem 1.15rem; margin-bottom:.65rem; font-size:.86rem; line-height:1.4;
+  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px); box-shadow:0 6px 20px rgba(130,95,150,.10);
+}
+.api-bar.missing{background:rgba(240,110,120,.20); border:1.5px solid rgba(192,71,94,.55); color:#7d2234;}
+.api-bar.host{background:rgba(245,190,110,.26); border:1.5px solid rgba(185,116,31,.48); color:#6d430f;}
+.api-bar.byok{background:rgba(120,200,160,.24); border:1.5px solid rgba(47,125,87,.45); color:#1d543a;}
+.api-bar a{color:inherit; font-weight:600; text-decoration:underline;}
 [data-testid="stFileUploader"] section{
   background:rgba(255,255,255,.6); border:1.5px dashed rgba(224,102,143,.5); border-radius:26px;
 }
@@ -195,6 +209,31 @@ def logo(size=56):
 
 def brand():
     return f'<div class="brand">{logo(46)}<b>TruthLens</b></div>'
+
+
+def api_status_bar(state, provider_label="", model_name="", masked_key=""):
+    """Render the top-line API key status strip ('missing', 'host', or 'byok')."""
+    if state == "byok":
+        suffix = f" · key <code>{esc(masked_key)}</code>" if masked_key else " · local endpoint"
+        return (
+            f'<div class="api-bar byok">'
+            f'<span><b>✓ API key active (Session BYOK)</b> · {esc(provider_label)}'
+            f' (<code>{esc(model_name)}</code>){suffix} · Isolated rate limit &amp; cache ready</span>'
+            f'</div>'
+        )
+    if state == "host":
+        return (
+            f'<div class="api-bar host">'
+            f'<span><b>No personal API key added</b> — Using server fallback (<code>{esc(masked_key)}</code>). '
+            f'Add your own API key (Gemini, Groq, OpenAI, OpenRouter, or custom) below for isolated quota.</span>'
+            f'</div>'
+        )
+    return (
+        '<div class="api-bar missing">'
+        '<span><b>⚠ API key not added</b> — Enter your own API key below (Gemini, Groq, OpenAI, OpenRouter, or custom LLM) '
+        'to run live verification. Keys stay only in your browser session.</span>'
+        '</div>'
+    )
 
 
 def hero(light, bold, sub, greet=False):

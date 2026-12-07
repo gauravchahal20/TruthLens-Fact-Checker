@@ -17,13 +17,14 @@ def _strs(x):
 
 
 class Pipeline:
-    def __init__(self, cfg=None, llm=None, retriever=None, cache=None):
+    def __init__(self, cfg=None, llm=None, retriever=None, cache=None, calibrator=None, embedder=None):
         self.cfg = cfg or Config()
         self.cache = cache or DiskCache(self.cfg.cache_path)
         self.llm = llm or LLM(self.cfg, self.cache)
-        self.retriever = retriever or Retriever(self.cfg, self.cache)
-        self.calibrator = (Calibrator.load(self.cfg.calibration_path)
-                           if self.cfg.use_calibration else Calibrator())
+        self.retriever = retriever or Retriever(self.cfg, self.cache, embedder=embedder)
+        self.calibrator = (calibrator if calibrator is not None else
+                           (Calibrator.load(self.cfg.calibration_path)
+                            if self.cfg.use_calibration else Calibrator()))
 
     # ------------------------------------------------------------------ public API
     def analyze(self, text, max_claims=3):

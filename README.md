@@ -112,7 +112,16 @@ TruthLens-Fact-Checker/
 
 `GEMINI_MODEL` (default `gemini-3.1-flash-lite`; set to any Flash model your key can use in AI Studio), `GEMINI_MIN_GAP` (seconds between calls, default 6.5), `TRUTHLENS_CACHE`, `EMBED_MODEL`.
 
-### Optional Fallback LLM Provider (OpenAI-compatible)
+### Optional Fallback & Multi-User Web Deployment (BYOK)
+
+In the Streamlit web app ([`frontend/app.py`](frontend/app.py)), visitors can bring **their own API key** from any supported provider right in the top bar:
+- **Gemini** (Google AI Studio — text claims + image OCR)
+- **Groq** (`https://api.groq.com/openai/v1`)
+- **OpenAI** (`https://api.openai.com/v1`)
+- **OpenRouter** (`https://openrouter.ai/api/v1`)
+- **Custom OpenAI-compatible** (Cerebras, Together, Ollama, vLLM, etc.)
+
+Keys stay strictly inside each visitor's browser session (`st.session_state`), with per-API-key rate limiting, thread-safe WAL SQLite caching, and shared read-only embedding weights so one server handles many independent users safely. For public hosting (e.g. Streamlit Community Cloud with entrypoint `frontend/app.py`), leave `.env` unset or set `TRUTHLENS_PUBLIC_BYOK=1` to require every user to supply their own key.
 
 When `LLM_FALLBACK=1` is set in `.env`, if Gemini raises `QuotaExhausted`, TruthLens retries the call once with an OpenAI-compatible provider (e.g. Groq, Cerebras, OpenRouter, Ollama) and keeps using it for the rest of the session:
 - `LLM_FALLBACK`: Set to `1` to enable fallback.

@@ -1,7 +1,9 @@
 """Gemini wrapper + OpenAI-compatible fallback: rate limiting, retries, disk cache, optional image input."""
+import hashlib
 import json
 import os
 import re
+import threading
 import time
 
 import requests
@@ -42,6 +44,26 @@ FALLBACK_MODELS = {
     "gemini-3.5-flash-lite": "gemini-3.1-flash-lite",
 }
 
+_RATE_LOCK = threading.Lock()
+_KEY_LAST_CALL = {}
+_MAX_TRACKED_KEYS = 10000
+
+
+def _reserve_slot(provider: str, secret: str, min_gap: float) -> float:
+    """Thread-safe per-API-key rate limiter slot reservation (supports 10,000+ concurrent keys)."""
+    if min_gap <= 0:
+        return 0.0
+    rk = hashlib.sha256(f"{provider}:{secret}".encode("utf-8")).hexdigest()[:24]
+    with _RATE_LOCK:
+        now = time.time()
+        prev = _KEY_LAST_CALL.get(rk, 0.0)
+        scheduled = max(now, prev + min_gap)
+        if len(_KEY_LAST_CALL) >= _MAX_TRACKED_KEYS and rk not in _KEY_LAST_CALL:
+            oldest = min(_KEY_LAST_CALL, key=_KEY_LAST_CALL.get)
+            _KEY_LAST_CALL.pop(oldest, None)
+        _KEY_LAST_CALL[rk] = scheduled
+        return max(0.0, scheduled - now)
+
 
 class LLM:
     def __init__(self, cfg, cache):
@@ -50,34 +72,42 @@ class LLM:
         self.calls = 0           # logical calls (cache hits included) -> reproducible cost metric
         self.network_calls = 0   # real requests sent to LLM providers
         self.cache_hits = 0
-        self.provider = "gemini"
+        self.provider = (getattr(cfg, "provider", None) or "gemini").strip().lower()
         self.fallback_used = False
         self._fallback_time = 0.0
         self.fallback_cooldown = FALLBACK_COOLDOWN
         allow_fb = getattr(cfg, "allow_fallback", None)
         self.allow_fallback = (os.getenv("LLM_FALLBACK") == "1") if allow_fb is None else bool(allow_fb)
         self._client = None
+        self._client_key = None
+        self._client_lock = threading.Lock()
         self._last = 0.0
 
     @property
     def current_model(self):
         if self.provider == "gemini":
             return self.cfg.model
-        return (os.getenv("OPENAI_MODEL") or "").strip()
+        return (getattr(self.cfg, "openai_model", None) or os.getenv("OPENAI_MODEL") or "").strip()
+
+    def _resolve_gemini_key(self):
+        return (getattr(self.cfg, "api_key", None) or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
 
     def _get_client(self):
-        if self._client is None:
+        key = self._resolve_gemini_key()
+        with self._client_lock:
+            if self._client is not None and (self._client_key is None or self._client_key == key):
+                return self._client
             from google import genai
             from google.genai import types
 
-            key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
             if not key or key == "your_key_here":
-                raise RuntimeError("Set GEMINI_API_KEY in .env (free key: https://aistudio.google.com/apikey)")
+                raise RuntimeError("Gemini API key is required. Add your API key in the top bar (free key: https://aistudio.google.com/apikey).")
             try:
                 self._client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=45000))
             except TypeError:
                 self._client = genai.Client(api_key=key)
-        return self._client
+            self._client_key = key
+            return self._client
 
     def json(self, prompt, kind="generic", image=None):
         """Return parsed JSON. image = (bytes, mime_type) for multimodal input."""
@@ -132,7 +162,7 @@ class LLM:
             if image:
                 raise RuntimeError(
                     "Multimodal image input (extract_from_image) is supported on Gemini only; "
-                    "Gemini free-tier daily quota is exhausted."
+                    "switch provider to Gemini or paste the claim as text."
                 )
             return self._call_openai_compatible(prompt)
 
@@ -143,9 +173,10 @@ class LLM:
         if image:
             contents = [types.Part.from_bytes(data=image[0], mime_type=image[1]), prompt]
         model = self.cfg.model
+        rate_secret = self._resolve_gemini_key() or "default"
         for attempt in range(retries):
             client = self._get_client()
-            wait = self.cfg.min_gap - (time.time() - self._last)
+            wait = _reserve_slot("gemini", rate_secret, self.cfg.min_gap)
             if wait > 0:
                 time.sleep(wait)
             try:
@@ -162,11 +193,13 @@ class LLM:
                 if "perday" in msg or "per day" in msg:
                     raise QuotaExhausted("Daily Gemini quota reached. Progress is cached; re-run later.") from e
                 if "api_key_invalid" in msg or "api key not valid" in msg:
-                    raise RuntimeError("Gemini API key is invalid. Please check GEMINI_API_KEY in .env (ensure it is active in Google AI Studio without restrictions).") from e
+                    raise RuntimeError("Gemini API key is invalid. Please check your API key in the top bar (ensure it is active in Google AI Studio without restrictions).") from e
                 if "not found" in msg and "model" in msg:
                     raise RuntimeError(f"Model '{model}' not found. Set GEMINI_MODEL to a supported Flash model (e.g. gemini-3.1-flash-lite) in .env.") from e
                 if any(k in msg for k in ("connection", "forcibly closed", "10054", "reset", "connecterror")):
-                    self._client = None
+                    with self._client_lock:
+                        self._client = None
+                        self._client_key = None
                 is_unavailable = any(k in msg for k in ("503", "unavailable", "overloaded"))
                 if is_unavailable and model in FALLBACK_MODELS:
                     model = FALLBACK_MODELS[model]
@@ -182,15 +215,15 @@ class LLM:
                     time.sleep(2)
 
     def _call_openai_compatible(self, prompt):
-        base_url = (os.getenv("OPENAI_BASE_URL") or "").strip().rstrip("/")
-        model = (os.getenv("OPENAI_MODEL") or "").strip()
+        base_url = (getattr(self.cfg, "openai_base_url", None) or os.getenv("OPENAI_BASE_URL") or "").strip().rstrip("/")
+        model = (getattr(self.cfg, "openai_model", None) or os.getenv("OPENAI_MODEL") or "").strip()
         if not base_url or not model:
             msg = "LLM fallback is enabled, but OPENAI_BASE_URL and OPENAI_MODEL must both be set in .env."
             print(f"[ERROR] {msg}")
             raise RuntimeError(msg)
 
         url = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
-        api_key = (os.getenv("OPENAI_API_KEY") or "").strip()
+        api_key = (getattr(self.cfg, "openai_api_key", None) or os.getenv("OPENAI_API_KEY") or "").strip()
 
         headers = {"Content-Type": "application/json"}
         if api_key:
@@ -203,6 +236,9 @@ class LLM:
             "response_format": {"type": "json_object"},
         }
 
+        wait = _reserve_slot(f"openai:{base_url}", api_key or base_url, min(self.cfg.min_gap, 1.0))
+        if wait > 0:
+            time.sleep(wait)
         self.network_calls += 1
         resp = requests.post(url, json=payload, headers=headers, timeout=60)
         # If provider/model does not support response_format json_object, retry without it
@@ -210,6 +246,12 @@ class LLM:
             del payload["response_format"]
             resp = requests.post(url, json=payload, headers=headers, timeout=60)
 
+        if resp.status_code in (401, 403):
+            raise RuntimeError("API key is invalid or unauthorized for this provider. Check your key in the top bar.")
+        if resp.status_code == 429:
+            raise QuotaExhausted("Provider rate limit or quota exceeded (429). Wait a moment or check your key quota.")
+        if resp.status_code == 404:
+            raise RuntimeError(f"Model '{model}' or endpoint not found at {base_url}. Check provider model name.")
         resp.raise_for_status()
         data = resp.json()
         content = data["choices"][0]["message"]["content"]

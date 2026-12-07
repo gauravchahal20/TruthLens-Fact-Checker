@@ -1,6 +1,7 @@
 """Evidence retrieval (free, no API key): Wikipedia + DuckDuckGo, cross-lingual, credibility-aware reranking."""
 import math
 import re
+import threading
 import warnings
 from urllib.parse import urlparse
 
@@ -38,11 +39,16 @@ def lexical_similarity(a, b):
     return len(ta & tb) / math.sqrt(len(ta) * len(tb))
 
 
+_EMBED_LOCK = threading.Lock()
+_ENCODE_LOCK = threading.Lock()
+_SHARED_EMBEDDERS = {}
+
+
 class Retriever:
-    def __init__(self, cfg, cache):
+    def __init__(self, cfg, cache, embedder=None):
         self.cfg = cfg
         self.cache = cache
-        self._model = None
+        self._model = embedder
         self._warned = False
 
     # ------------------------------------------------------------------ sources
@@ -140,19 +146,26 @@ class Retriever:
 
     # ------------------------------------------------------------------ rerank
     def _embedder(self):
-        if self._model is None:
-            from sentence_transformers import SentenceTransformer
+        if self._model is not None:
+            return self._model
+        model_name = self.cfg.embed_model
+        with _EMBED_LOCK:
+            if model_name not in _SHARED_EMBEDDERS:
+                from sentence_transformers import SentenceTransformer
 
-            try:
-                self._model = SentenceTransformer(self.cfg.embed_model, local_files_only=True)
-            except Exception:
-                self._model = SentenceTransformer(self.cfg.embed_model)
+                try:
+                    _SHARED_EMBEDDERS[model_name] = SentenceTransformer(model_name, local_files_only=True)
+                except Exception:
+                    _SHARED_EMBEDDERS[model_name] = SentenceTransformer(model_name)
+            self._model = _SHARED_EMBEDDERS[model_name]
         return self._model
 
     def _similarities(self, claim, texts):
         if self.cfg.use_embeddings:
             try:
-                vecs = self._embedder().encode([claim] + texts, normalize_embeddings=True)
+                embedder = self._embedder()
+                with _ENCODE_LOCK:
+                    vecs = embedder.encode([claim] + texts, normalize_embeddings=True)
                 return [float(v @ vecs[0]) for v in vecs[1:]]
             except Exception as e:
                 self._warn(f"embedding model unavailable ({e.__class__.__name__}); using lexical similarity")

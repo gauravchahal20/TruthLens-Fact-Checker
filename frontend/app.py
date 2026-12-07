@@ -1,6 +1,8 @@
 """TruthLens web app (glass theme).   streamlit run frontend/app.py
-Set TRUTHLENS_DEMO=1 to preview the interface with a fake result (no API key needed)."""
+Set TRUTHLENS_DEMO=1 to preview the interface with a fake result (no API key needed).
+Set TRUTHLENS_PUBLIC_BYOK=1 to require every visitor to enter their own API key (recommended for 10k+ public deploys)."""
 import datetime
+import hashlib
 import os
 import sys
 from pathlib import Path
@@ -12,6 +14,7 @@ for _p in (str(_ROOT), str(_FRONTEND)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import requests
 import streamlit as st
 
 _FAVICON = (_FRONTEND / "assets" / "favicon.png") if (_FRONTEND / "assets" / "favicon.png").exists() else (_ROOT / "frontend" / "assets" / "favicon.png")
@@ -22,11 +25,14 @@ try:
 except ImportError:
     import theme  # noqa: E402
 from truthlens import Config, Pipeline  # noqa: E402
+from truthlens.cache import DiskCache  # noqa: E402
 from truthlens.graph import to_dot  # noqa: E402
 from truthlens.llm import QuotaExhausted  # noqa: E402
+from truthlens.metrics import Calibrator  # noqa: E402
 from truthlens.models import Evidence, Result, SubResult  # noqa: E402
 
 DEMO = os.getenv("TRUTHLENS_DEMO") == "1"
+PUBLIC_BYOK_ENV = os.getenv("TRUTHLENS_PUBLIC_BYOK") == "1"
 PAGES = ["◎  Check a claim", "▣  From an image", "✦  How it works"]
 EXAMPLES = [
     ("English myth", "The Great Wall of China is visible from space with the naked eye."),
@@ -35,6 +41,49 @@ EXAMPLES = [
     ("WhatsApp forward", "Forwarded: Drinking hot water every morning cures diabetes completely. "
                          "Also, Chandigarh was designed by Le Corbusier. Share with everyone!"),
 ]
+
+PROVIDER_PRESETS = {
+    "Gemini": {
+        "backend": "gemini",
+        "base_url": "",
+        "default_model": os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+        "placeholder": "Paste your Gemini API key (AIza...)",
+        "key_optional": False,
+        "help": "Free tier at https://aistudio.google.com/apikey — supports text claims & image OCR.",
+    },
+    "Groq": {
+        "backend": "openai",
+        "base_url": "https://api.groq.com/openai/v1",
+        "default_model": "llama-3.3-70b-versatile",
+        "placeholder": "Paste your Groq API key (gsk_...)",
+        "key_optional": False,
+        "help": "Fast inference via https://console.groq.com/keys (OpenAI-compatible).",
+    },
+    "OpenAI": {
+        "backend": "openai",
+        "base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-4o-mini",
+        "placeholder": "Paste your OpenAI API key (sk-...)",
+        "key_optional": False,
+        "help": "Standard OpenAI key from https://platform.openai.com/api-keys.",
+    },
+    "OpenRouter": {
+        "backend": "openai",
+        "base_url": "https://openrouter.ai/api/v1",
+        "default_model": "google/gemini-2.0-flash-001",
+        "placeholder": "Paste your OpenRouter key (sk-or-...)",
+        "key_optional": False,
+        "help": "Access 100+ free & paid models via https://openrouter.ai/keys.",
+    },
+    "Custom (Ollama / vLLM / Other)": {
+        "backend": "openai",
+        "base_url": "http://localhost:11434/v1",
+        "default_model": "llama3.1",
+        "placeholder": "Paste API key (optional for local Ollama)",
+        "key_optional": True,
+        "help": "Any OpenAI-compatible /v1 endpoint (Cerebras, Together, Mistral, Ollama, vLLM).",
+    },
+}
 
 # state changes requested by a previous run must be applied before the widgets exist
 if "_goto" in st.session_state:
@@ -46,12 +95,83 @@ theme.live_clock()
 
 
 @st.cache_resource
-def get_pipeline(use_debate, crosslingual, use_cred, decompose, use_calibration, use_abstention, sources):
-    return Pipeline(Config(
-        use_debate=use_debate, crosslingual=crosslingual, use_credibility=use_cred,
-        decompose=decompose, use_calibration=use_calibration,
-        abstain_below=None if use_abstention else 0.0, sources=sources,
-    ))
+def get_shared_runtime():
+    """Share stateless cache & calibration across all concurrent users (embeddings load once in retrieve.py)."""
+    base_cfg = Config()
+    return DiskCache(base_cfg.cache_path), Calibrator.load(base_cfg.calibration_path)
+
+
+def _mask_key(key: str) -> str:
+    k = (key or "").strip()
+    if not k:
+        return ""
+    return f"••••{k[-4:]}" if len(k) > 6 else "••••"
+
+
+def _on_provider_change():
+    preset = PROVIDER_PRESETS[st.session_state["_ui_provider"]]
+    st.session_state["_ui_base_url"] = preset["base_url"]
+    st.session_state["_ui_model"] = preset["default_model"]
+
+
+def _clear_byok():
+    st.session_state["byok_active"] = False
+    st.session_state["byok_key"] = ""
+    st.session_state["edit_api_open"] = False
+    st.session_state["_ui_api_key"] = ""
+    st.session_state.pop("_user_pipe", None)
+    st.session_state.pop("_user_pipe_sig", None)
+
+
+def _verify_live_key(backend: str, key: str, base_url: str, model: str):
+    """Run a lightweight connectivity check without wasting claim-verification calls."""
+    if backend == "gemini":
+        from google import genai
+        client = genai.Client(api_key=key)
+        next(iter(client.models.list(config={"page_size": 1})), None)
+        return True, "Gemini API key verified."
+    url = f"{base_url.rstrip('/')}/models"
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    resp = requests.get(url, headers=headers, timeout=10)
+    if resp.status_code in (401, 403):
+        raise RuntimeError("API key rejected (401/403). Please verify your key.")
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Endpoint returned HTTP {resp.status_code}. Check Base URL and Model name.")
+    return True, f"Connected to {base_url} (model: {model})."
+
+
+def get_session_pipeline(backend, api_key, base_url, model, use_debate, crosslingual, use_cred, decompose,
+                         use_calibration, use_abstention, sources):
+    """Build or reuse an isolated per-session Pipeline so keys, rate limits, and call state never leak across users."""
+    cache, shared_cal = get_shared_runtime()
+    key_digest = hashlib.sha256((api_key or "").encode("utf-8")).hexdigest()[:16]
+    sig = (backend, key_digest, base_url, model, use_debate, crosslingual, use_cred,
+           decompose, use_calibration, use_abstention, sources)
+    if st.session_state.get("_user_pipe_sig") == sig and st.session_state.get("_user_pipe") is not None:
+        return st.session_state["_user_pipe"]
+
+    cfg = Config(
+        model=model if backend == "gemini" and model else Config.model,
+        provider=backend,
+        api_key=api_key if backend == "gemini" else None,
+        openai_api_key=api_key if backend == "openai" else None,
+        openai_base_url=base_url if backend == "openai" else None,
+        openai_model=model if backend == "openai" else None,
+        allow_fallback=False if backend == "openai" else None,
+        min_gap=float(os.getenv("GEMINI_MIN_GAP", "6.5")) if backend == "gemini" else 0.5,
+        use_debate=use_debate,
+        crosslingual=crosslingual,
+        use_credibility=use_cred,
+        decompose=decompose,
+        use_calibration=use_calibration,
+        abstain_below=None if (use_abstention and use_calibration) else 0.0,
+        sources=sources,
+    )
+    cal = shared_cal if (use_calibration and backend == "gemini") else Calibrator()
+    pipe = Pipeline(cfg, cache=cache, calibrator=cal)
+    st.session_state["_user_pipe_sig"] = sig
+    st.session_state["_user_pipe"] = pipe
+    return pipe
 
 
 def demo_result(claim):
@@ -80,18 +200,20 @@ def set_example(text):
 def _show_error(ex, prefix, allow_fallback_hint=True):
     """Display user-friendly errors instead of raw tracebacks."""
     msg = str(ex).lower()
-    if "gemini only" in msg:
+    if "gemini only" in msg or "api key is required" in msg or "api key not added" in msg:
         st.error(str(ex))
-    elif isinstance(ex, QuotaExhausted) or any(k in msg for k in ("quota", "perday", "per day", "resource_exhausted")):
+    elif any(k in msg for k in ("api_key_invalid", "api key is invalid", "unauthorized", "401", "403")):
+        st.error("API key is invalid or unauthorized. Please check your key in the top bar and try again.")
+    elif isinstance(ex, QuotaExhausted) or any(k in msg for k in ("quota", "perday", "per day", "resource_exhausted", "429")):
         if allow_fallback_hint:
-            st.error("Daily quota reached, try again after the reset or enable the fallback provider in .env.")
+            st.error("Rate limit or daily quota reached for this key. Switch API provider in the top bar or try again after reset.")
         else:
             st.error("Image input is supported on Gemini only; daily Gemini quota is reached. "
                      "Try again after reset or paste the claim as text.")
     elif any(k in msg for k in ("503", "unavailable", "high demand", "overloaded")):
-        st.error("Gemini servers are temporarily busy (high demand / 503). Please try again in a few seconds.")
+        st.error("Provider servers are temporarily busy (high demand / 503). Please try again in a few seconds.")
     elif any(k in msg for k in ("connection", "network", "getaddrinfo", "connecterror", "offline", "socket")):
-        st.error("Network connection error: please check your internet connection and try again.")
+        st.error("Network connection error: please check your internet connection and endpoint URL.")
     else:
         st.error(f"{prefix}: {ex}")
 
@@ -130,16 +252,114 @@ with st.sidebar:
     use_cred = st.toggle("Credibility weighting", True)
     decompose = st.toggle("Claim decomposition", True)
     use_calibration = st.toggle("Platt calibration", False,
-                                help="Optional: rescales raw scores using historical dev accuracy (~67–69% when raw is 90–100%).")
+                                help="Optional: rescales raw Gemini scores using dev accuracy (~67–69% when raw is 90–100%).")
     use_abstention = st.toggle("Abstention guard", False,
                                disabled=not use_calibration,
                                help="Withhold verdict as 'Not enough info' if calibrated confidence < dev threshold (requires Platt calibration).")
     sources = st.selectbox("Evidence sources", ["both", "wiki", "web"])
     max_claims = st.slider("Max claims to check", 1, 5, 3)
+
+    st.markdown('<div class="label">MULTI-USER / BYOK</div>', unsafe_allow_html=True)
+    strict_byok = st.toggle("Require user API key", value=PUBLIC_BYOK_ENV, key="strict_byok",
+                            help="Public SaaS mode (10,000+ users): ignore server .env and require each visitor's own API key.")
     if DEMO:
         st.caption("Demo mode: showing a sample result, no API calls.")
 
-pipe = None if DEMO else get_pipeline(use_debate, crosslingual, use_cred, decompose, use_calibration, use_abstention and use_calibration, sources)
+# ----------------------------------------------------------------------------- resolve API key state & top-line bar
+host_env_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+if host_env_key == "your_key_here":
+    host_env_key = ""
+
+if "_ui_provider" not in st.session_state:
+    st.session_state["_ui_provider"] = "Gemini"
+if "_ui_base_url" not in st.session_state:
+    st.session_state["_ui_base_url"] = PROVIDER_PRESETS["Gemini"]["base_url"]
+if "_ui_model" not in st.session_state:
+    st.session_state["_ui_model"] = PROVIDER_PRESETS["Gemini"]["default_model"]
+
+byok_active = bool(st.session_state.get("byok_active"))
+if byok_active:
+    active_provider_name = st.session_state.get("byok_provider", "Gemini")
+    active_backend = PROVIDER_PRESETS[active_provider_name]["backend"]
+    active_key = st.session_state.get("byok_key", "").strip()
+    active_base_url = st.session_state.get("byok_base_url", "").strip()
+    active_model = st.session_state.get("byok_model", PROVIDER_PRESETS[active_provider_name]["default_model"]).strip()
+    key_state = "byok"
+elif host_env_key and not strict_byok and not PUBLIC_BYOK_ENV:
+    active_provider_name = "Gemini"
+    active_backend = "gemini"
+    active_key = host_env_key
+    active_base_url = ""
+    active_model = Config.model
+    key_state = "host"
+else:
+    active_provider_name = st.session_state.get("_ui_provider", "Gemini")
+    active_backend = PROVIDER_PRESETS[active_provider_name]["backend"]
+    active_key = ""
+    active_base_url = ""
+    active_model = ""
+    key_state = "missing"
+
+if key_state == "byok":
+    top_cols = st.columns([6.4, 1.3, 1.3], gap="small")
+    top_cols[0].markdown(
+        theme.api_status_bar("byok", active_provider_name, active_model, _mask_key(active_key)),
+        unsafe_allow_html=True,
+    )
+    if top_cols[1].button("Test key", key="btn_test_top", use_container_width=True):
+        try:
+            with st.spinner("Testing key…"):
+                _, ok_msg = _verify_live_key(active_backend, active_key, active_base_url, active_model)
+            st.toast(ok_msg)
+        except Exception as ex:
+            _show_error(ex, "Key check failed")
+    top_cols[2].button("Clear key", key="btn_clear_top", on_click=_clear_byok, use_container_width=True)
+else:
+    st.markdown(
+        theme.api_status_bar(key_state, active_provider_name, active_model, _mask_key(host_env_key)),
+        unsafe_allow_html=True,
+    )
+    c1, c2, c3 = st.columns([1.8, 3.4, 1.3], gap="small")
+    sel_name = c1.selectbox("Provider", list(PROVIDER_PRESETS.keys()), key="_ui_provider",
+                            on_change=_on_provider_change, label_visibility="collapsed")
+    preset = PROVIDER_PRESETS[sel_name]
+    entered_key = c2.text_input("API Key", type="password", placeholder=preset["placeholder"],
+                                key="_ui_api_key", label_visibility="collapsed")
+    save_clicked = c3.button("Save & Use", key="btn_save_key", type="primary", use_container_width=True)
+
+    if preset["backend"] == "openai":
+        m1, m2 = st.columns([2.2, 1.8], gap="small")
+        entered_url = m1.text_input("Base URL", key="_ui_base_url", placeholder="https://api.groq.com/openai/v1")
+        entered_model = m2.text_input("Model name", key="_ui_model", placeholder=preset["default_model"])
+    else:
+        entered_url = ""
+        m1, m2 = st.columns([1.6, 3.4], gap="small")
+        entered_model = m1.text_input("Model", key="_ui_model", placeholder=preset["default_model"])
+        m2.caption(preset["help"])
+
+    if save_clicked:
+        cleaned_key = (entered_key or "").strip()
+        cleaned_url = (entered_url or "").strip()
+        cleaned_model = (entered_model or preset["default_model"]).strip()
+        if any(ch.isspace() for ch in cleaned_key):
+            st.error("API key cannot contain whitespace.")
+        elif not cleaned_key and not preset["key_optional"]:
+            st.warning(f"Please paste your {sel_name} API key first.")
+        elif preset["backend"] == "openai" and (not cleaned_url or not cleaned_model):
+            st.warning("Please provide both Base URL and Model name.")
+        else:
+            st.session_state["byok_active"] = True
+            st.session_state["byok_provider"] = sel_name
+            st.session_state["byok_key"] = cleaned_key
+            st.session_state["byok_base_url"] = cleaned_url
+            st.session_state["byok_model"] = cleaned_model
+            st.session_state.pop("_user_pipe", None)
+            st.rerun()
+
+pipe = (None if (DEMO or key_state == "missing") else
+        get_session_pipeline(active_backend, active_key, active_base_url, active_model,
+                             use_debate, crosslingual, use_cred, decompose,
+                             use_calibration, use_abstention, sources))
 
 # ----------------------------------------------------------------------------- pages
 if page == PAGES[0]:
@@ -164,6 +384,8 @@ if page == PAGES[0]:
         cleaned_text = (text or "").strip()
         if not cleaned_text:
             st.warning("Please enter a claim or forwarded message to check.")
+        elif not DEMO and key_state == "missing":
+            st.error("API key is required — please add your API key in the top bar above before checking a claim.")
         else:
             if len(cleaned_text) > 2000:
                 st.info("Input was very long. Trimmed to the first 2,000 characters for analysis.")
@@ -188,6 +410,10 @@ elif page == PAGES[1]:
     st.markdown(theme.hero("Seen it on a meme?", "Upload a screenshot", "TruthLens will read the claim from the image."),
                 unsafe_allow_html=True)
     st.write("")
+    if not DEMO and key_state == "missing":
+        st.info("Add a Gemini API key in the top bar above to extract claims from images.")
+    elif not DEMO and active_backend != "gemini":
+        st.info("Image OCR uses Gemini Vision. Switch provider to Gemini in the top bar or paste text on Check a claim.")
     up = st.file_uploader("Upload a meme or screenshot", type=["png", "jpg", "jpeg", "webp"],
                           label_visibility="collapsed")
     if up is not None:
@@ -196,18 +422,21 @@ elif page == PAGES[1]:
         except TypeError:
             st.image(up, use_container_width=True)
         if st.button("Read claim from image", type="primary"):
-            try:
-                with st.spinner("Reading the image…"):
-                    extracted = ("The Great Wall of China is visible from space." if DEMO
-                                 else pipe.extract_from_image(up.getvalue(), up.type or "image/png"))
-                if not extracted.strip():
-                    st.warning("No readable text or claims were found in the uploaded image.")
-                else:
-                    st.session_state["_goto"] = PAGES[0]
-                    st.session_state["_text"] = extracted
-                    st.rerun()
-            except Exception as ex:
-                _show_error(ex, "Unable to read image", allow_fallback_hint=False)
+            if not DEMO and key_state == "missing":
+                st.error("Gemini API key is required to read claims from images.")
+            else:
+                try:
+                    with st.spinner("Reading the image…"):
+                        extracted = ("The Great Wall of China is visible from space." if DEMO
+                                     else pipe.extract_from_image(up.getvalue(), up.type or "image/png"))
+                    if not extracted.strip():
+                        st.warning("No readable text or claims were found in the uploaded image.")
+                    else:
+                        st.session_state["_goto"] = PAGES[0]
+                        st.session_state["_text"] = extracted
+                        st.rerun()
+                except Exception as ex:
+                    _show_error(ex, "Unable to read image", allow_fallback_hint=False)
 
 else:
     st.markdown(theme.hero("How TruthLens works", "Cheap when sure, careful when unsure", "Five steps from claim to calibrated verdict."),

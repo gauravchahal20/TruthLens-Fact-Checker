@@ -753,6 +753,87 @@ class FrontendTests(unittest.TestCase):
             else:
                 os.environ["TRUTHLENS_DEMO"] = old_demo
 
+    def test_custom_openai_provider_as_primary_and_rate_limit_isolation(self):
+        from unittest.mock import MagicMock, patch
+        from truthlens.llm import LLM, _reserve_slot
+
+        # Different user API keys never throttle each other
+        w1 = _reserve_slot("gemini", "user-key-alpha", 5.0)
+        w2 = _reserve_slot("gemini", "user-key-beta", 5.0)
+        self.assertEqual(w1, 0.0)
+        self.assertEqual(w2, 0.0)
+
+        # User can pick any OpenAI-compatible provider directly (e.g. Groq / OpenRouter) without Gemini key
+        cfg = Config(
+            provider="openai",
+            openai_api_key="gsk_test_user_key",
+            openai_base_url="https://api.groq.com/openai/v1",
+            openai_model="llama-3.3-70b-versatile",
+            min_gap=0.0,
+        )
+        llm = LLM(cfg, DiskCache(":memory:"))
+        fake_resp = MagicMock()
+        fake_resp.status_code = 200
+        fake_resp.json.return_value = {"choices": [{"message": {"content": '{"ok": true}'}}]}
+        with patch("requests.post", return_value=fake_resp) as mock_post:
+            out = llm.json("test custom provider")
+        self.assertEqual(out, {"ok": True})
+        self.assertEqual(llm.provider, "openai")
+        self.assertEqual(llm.current_model, "llama-3.3-70b-versatile")
+        self.assertIn("https://api.groq.com/openai/v1/chat/completions", mock_post.call_args[0][0])
+        self.assertEqual(mock_post.call_args[1]["headers"]["Authorization"], "Bearer gsk_test_user_key")
+
+    def test_concurrent_diskcache_wal_threads(self):
+        import tempfile
+        from concurrent.futures import ThreadPoolExecutor
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db_path = os.path.join(tmpdir, "concurrent.sqlite")
+            cache = DiskCache(db_path)
+
+            def worker(idx):
+                k = DiskCache.key("worker", idx)
+                cache.set(k, {"idx": idx})
+                return cache.get(k)
+
+            try:
+                with ThreadPoolExecutor(max_workers=8) as ex:
+                    results = list(ex.map(worker, range(40)))
+                self.assertEqual([r["idx"] for r in results], list(range(40)))
+            finally:
+                cache.close()
+
+    def test_frontend_top_line_missing_key_and_byok_flow(self):
+        from streamlit.testing.v1 import AppTest
+
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        old_pub = os.environ.get("TRUTHLENS_PUBLIC_BYOK")
+        old_demo = os.environ.get("TRUTHLENS_DEMO")
+        os.environ["TRUTHLENS_PUBLIC_BYOK"] = "1"
+        os.environ.pop("TRUTHLENS_DEMO", None)
+        try:
+            at = AppTest.from_file(os.path.join(root, "frontend", "app.py"), default_timeout=15)
+            at.run()
+            self.assertEqual(len(at.exception), 0)
+            rendered = "\n".join(m.value for m in at.markdown)
+            self.assertIn("API key not added", rendered)
+
+            # User adds a custom Groq key via top bar
+            at.selectbox[0].select("Groq").run()
+            at.text_input[0].input("gsk_user_1234567890abcd").run()
+            save_btn = [b for b in at.button if b.label == "Save & Use"][0]
+            save_btn.click().run()
+            rendered_after = "\n".join(m.value for m in at.markdown)
+            self.assertIn("API key active (Session BYOK)", rendered_after)
+            self.assertIn("Groq", rendered_after)
+        finally:
+            if old_pub is None:
+                os.environ.pop("TRUTHLENS_PUBLIC_BYOK", None)
+            else:
+                os.environ["TRUTHLENS_PUBLIC_BYOK"] = old_pub
+            if old_demo is not None:
+                os.environ["TRUTHLENS_DEMO"] = old_demo
+
 
 if __name__ == "__main__":
     unittest.main()
