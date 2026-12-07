@@ -1,0 +1,275 @@
+/**
+ * TruthLens Netlify Function API (/api/health, /api/verify, /api/ocr)
+ * Supports 15+ BYOK LLM providers (including Anthropic Claude without CORS issues),
+ * cross-lingual Wikipedia + DuckDuckGo web search, credibility ranking, and grounding guard.
+ */
+
+const CREDIBILITY = {
+  "pib.gov.in": 1.0, "who.int": 1.0, "nih.gov": 1.0, "un.org": 0.95,
+  "nature.com": 0.95, "sciencedirect.com": 0.9, "reuters.com": 0.9, "apnews.com": 0.9,
+  "factcheck.org": 0.9, "bbc.com": 0.85, "bbc.co.uk": 0.85, "altnews.in": 0.85,
+  "boomlive.in": 0.85, "snopes.com": 0.85, "thehindu.com": 0.8, "wikipedia.org": 0.8,
+};
+
+const TLD_PRIORS = [[".gov.in", 1.0], [".nic.in", 1.0], [".gov", 0.95], [".edu", 0.85], [".ac.in", 0.85]];
+
+function credibilityOf(rawUrl) {
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    for (const [domain, score] of Object.entries(CREDIBILITY)) {
+      if (host === domain || host.endsWith("." + domain)) return score;
+    }
+    for (const [suffix, score] of TLD_PRIORS) {
+      if (host.endsWith(suffix)) return score;
+    }
+  } catch {}
+  return 0.5;
+}
+
+function lexicalSimilarity(a, b) {
+  const tok = (s) => new Set((String(s || "").toLowerCase().match(/\p{L}+|\p{N}+/gu) || []));
+  const ta = tok(a), tb = tok(b);
+  if (!ta.size || !tb.size) return 0;
+  let overlap = 0;
+  for (const t of ta) if (tb.has(t)) overlap++;
+  return overlap / Math.sqrt(ta.size * tb.size);
+}
+
+function parseJsonLoose(raw) {
+  const clean = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  try {
+    const parsed = JSON.parse(clean);
+    return Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === "object" ? parsed[0] : parsed;
+  } catch {}
+  const m = clean.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+  if (m) {
+    const parsed = JSON.parse(m[0]);
+    return Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === "object" ? parsed[0] : parsed;
+  }
+  throw new Error("Model did not return valid JSON.");
+}
+
+async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = null) {
+  if (provider === "gemini") {
+    if (!apiKey) throw new Error("Gemini API key is required.");
+    const parts = image ? [{ inline_data: { mime_type: image.mime, data: image.b64 } }, { text: prompt }] : [{ text: prompt }];
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || "gemini-3.1-flash-lite")}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
+      }
+    );
+    if (!res.ok) {
+      if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error("Gemini API key or model rejected.");
+      if (res.status === 429) throw new Error("Gemini rate limit or quota exceeded (429).");
+      throw new Error(`Gemini error (HTTP ${res.status}).`);
+    }
+    const data = await res.json();
+    return parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+  }
+
+  if (image) throw new Error("Image OCR is supported on Gemini only. Switch provider to Gemini or paste claim text.");
+
+  if (provider === "anthropic") {
+    if (!apiKey) throw new Error("Anthropic API key is required.");
+    const res = await fetch(`${(baseUrl || "https://api.anthropic.com/v1").replace(/\/+$/, "")}/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({
+        model: model || "claude-3-5-haiku-latest",
+        max_tokens: 2048,
+        temperature: 0,
+        system: "Respond with strictly valid JSON only, no markdown fences or extra text.",
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (res.status === 401 || res.status === 403) throw new Error("Anthropic API key rejected.");
+    if (res.status === 429) throw new Error("Anthropic rate limit exceeded (429).");
+    if (!res.ok) throw new Error(`Anthropic error (HTTP ${res.status}).`);
+    const data = await res.json();
+    const txt = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    return parseJsonLoose(txt);
+  }
+
+  const endpoint = `${(baseUrl || "https://api.openai.com/v1").replace(/\/+$/, "")}/chat/completions`;
+  const headers = { "Content-Type": "application/json" };
+  if (apiKey) headers["Authorization"] = `Bearer ${apiKey}`;
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ model, temperature: 0, messages: [{ role: "user", content: prompt }] }),
+  });
+  if (res.status === 401 || res.status === 403) throw new Error("API key invalid or unauthorized for selected provider.");
+  if (res.status === 429) throw new Error("Provider rate limit or quota exceeded (429).");
+  if (!res.ok) throw new Error(`Provider error (HTTP ${res.status}).`);
+  const data = await res.json();
+  return parseJsonLoose(data?.choices?.[0]?.message?.content || "");
+}
+
+async function searchWikipedia(query, lang) {
+  const code = (lang || "en").slice(0, 2).toLowerCase();
+  const api = `https://${code}.wikipedia.org/w/api.php`;
+  try {
+    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`);
+    if (!sRes.ok) return [];
+    const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
+    if (!titles.length) return [];
+    const eRes = await fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=1800&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`);
+    if (!eRes.ok) return [];
+    const pages = Object.values((await eRes.json())?.query?.pages || {});
+    return pages.filter((p) => p.extract).map((p) => ({
+      title: p.title,
+      url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
+      text: p.extract.replace(/\s+/g, " ").trim().slice(0, 1500),
+      source: "wikipedia",
+      credibility: 0.8,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+async function searchDuckDuckGo(query) {
+  try {
+    const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; TruthLens/1.0)" },
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    const items = [];
+    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
+    const strip = (s) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+    let m;
+    while ((m = re.exec(html)) !== null && items.length < 6) {
+      let href = m[1];
+      const uddg = href.match(/uddg=([^&]+)/);
+      if (uddg) href = decodeURIComponent(uddg[1]);
+      if (!href.startsWith("http") || /bing\.com\/aclick|googleadservices|doubleclick/.test(href)) continue;
+      const text = strip(m[3]);
+      if (text) items.push({ title: strip(m[2]), url: href, text, source: "web", credibility: credibilityOf(href) });
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+function rerank(claim, pool, useTrust) {
+  const uniq = [];
+  const seen = new Set();
+  for (const e of pool) {
+    const k = `${e.url}|${e.text.slice(0, 80)}`;
+    if (!seen.has(k)) {
+      seen.add(k);
+      e.credibility = credibilityOf(e.url);
+      e.score = lexicalSimilarity(claim, e.text) + (useTrust ? 0.15 * e.credibility : 0);
+      uniq.push(e);
+    }
+  }
+  uniq.sort((a, b) => b.score - a.score);
+  return uniq.slice(0, 6);
+}
+
+function jsonResp(code, payload) {
+  return new Response(JSON.stringify(payload), {
+    status: code,
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  });
+}
+
+export default async (req) => {
+  const url = new URL(req.url);
+  if (url.pathname === "/api/health" && req.method === "GET") {
+    return jsonResp(200, { status: "ok", platform: "netlify" });
+  }
+  if (req.method !== "POST") return jsonResp(405, { error: "Method not allowed" });
+
+  let body;
+  try { body = await req.json(); } catch { return jsonResp(400, { error: "Invalid JSON body." }); }
+
+  const llmCfg = {
+    provider: (body.provider || "gemini").trim().toLowerCase(),
+    apiKey: (body.api_key || "").trim(),
+    baseUrl: (body.base_url || "").trim(),
+    model: (body.model || "").trim(),
+  };
+
+  try {
+    if (url.pathname === "/api/ocr") {
+      if (!body.image_b64) return jsonResp(400, { error: "image_b64 is required." });
+      const out = await callLLM(
+        llmCfg,
+        'Read ALL text in this image and extract the factual claim(s) as plain text. Return JSON only: {"text": "..."}',
+        { mime: body.mime || "image/png", b64: body.image_b64 }
+      );
+      return jsonResp(200, { text: String(out?.text || "").trim() });
+    }
+
+    if (url.pathname === "/api/verify") {
+      const text = String(body.text || "").trim().slice(0, 2000);
+      if (!text) return jsonResp(400, { error: "Claim text is required." });
+      const opts = body.options || {};
+      const srcMode = opts.sources || "both";
+      const plan = await callLLM(
+        llmCfg,
+        `Analyze this text for fact-checking. Detect language code ("en","hi","pa", etc.). ` +
+        `Extract up to 3 checkable claims preserving negations strictly. ` +
+        `Return JSON only: {"lang":"en","claims":[{"claim":"...","subclaims":["..."],"queries_en":["..."],"queries_orig":["..."]}]}\n\nText: ${text}`
+      );
+      const lang = plan?.lang || "en";
+      const claims = (plan?.claims || [{ claim: text, subclaims: [text], queries_en: [text], queries_orig: [] }]).slice(0, 3);
+      const results = [];
+
+      for (const c of claims) {
+        const pool = [];
+        const qsEn = (opts.en !== false || lang === "en") ? (c.queries_en || [c.claim]).slice(0, 2) : [];
+        const qsOrig = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 2) : [];
+        const fetches = [];
+        if (srcMode === "both" || srcMode === "wiki") {
+          for (const q of qsEn) fetches.push(searchWikipedia(q, "en"));
+          for (const q of qsOrig) fetches.push(searchWikipedia(q, lang));
+        }
+        if (srcMode === "both" || srcMode === "web") {
+          for (const q of [...qsOrig, ...qsEn].slice(0, 2)) fetches.push(searchDuckDuckGo(q));
+        }
+        (await Promise.all(fetches)).forEach((arr) => pool.push(...arr));
+        const ev = rerank(c.claim, pool, opts.trust !== false);
+        const subs = opts.split !== false && (c.subclaims || []).length ? c.subclaims : [c.claim];
+        const evTxt = ev.length ? ev.map((e, i) => `[${i}] (${e.source}) ${e.title}: ${e.text}`).join("\n\n") : "No evidence retrieved.";
+        const ver = await callLLM(
+          llmCfg,
+          `Fact-check each sub-claim strictly using the evidence below. Cite only valid indices.\n` +
+          `Confidence rubric: 0.15-0.45 unclear, 0.50-0.75 mixed, 0.80-0.92 strong, 0.93-0.99 unambiguous.\n` +
+          `Return JSON only: {"subclaims":[{"id":0,"label":"SUPPORTED|REFUTED|NOT_ENOUGH_INFO","confidence":0.85,"stances":{"0":"supports|refutes"},"reason":"..."}],"explanation":"...","share_text":"..."}\n\n` +
+          `Claim: ${c.claim}\nSub-claims:\n${subs.map((s, i) => `${i}: ${s}`).join("\n")}\n\nEvidence:\n${evTxt}`
+        );
+        const sr = (ver?.subclaims || []).map((s, idx) => ({
+          text: subs[s.id ?? idx] || c.claim,
+          label: ev.length && Object.keys(s.stances || {}).length ? (s.label || "NOT_ENOUGH_INFO") : "NOT_ENOUGH_INFO",
+          confidence: Math.max(0, Math.min(0.99, Number(s.confidence ?? 0.5))),
+          reason: s.reason || "",
+          stances: s.stances || {},
+        }));
+        let agg = "NOT_ENOUGH_INFO";
+        if (sr.some((s) => s.label === "REFUTED")) agg = "REFUTED";
+        else if (sr.length && sr.every((s) => s.label === "SUPPORTED")) agg = "SUPPORTED";
+        const conf = sr.length ? Math.min(...sr.map((s) => s.confidence)) : 0;
+        const cited = [...new Set(sr.flatMap((s) => Object.keys(s.stances || {}).map(Number)))].filter((i) => ev[i]);
+        const evStrength = ev.length ? (cited.length ? Math.min(0.99, 0.5 + 0.45 * (cited.reduce((a, i) => a + ev[i].credibility, 0) / cited.length)) : 0.35) : 0;
+        results.push({
+          claim: c.claim, lang, label: agg, confidence: conf,
+          explanation: ver?.explanation || "", share_text: ver?.share_text || "",
+          subclaims: sr, evidence: ev, evidence_strength: Math.round(evStrength * 1000) / 1000,
+        });
+      }
+      return jsonResp(200, { results });
+    }
+    return jsonResp(404, { error: "Unknown endpoint" });
+  } catch (err) {
+    return jsonResp(500, { error: err.message || "Verification failed." });
+  }
+};
+
+export const config = { path: "/api/*" };

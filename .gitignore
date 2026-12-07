@@ -25,7 +25,10 @@ scratch*
 Thumbs.db
 desktop.ini
 
-# IDE artifacts
+# IDE & deploy artifacts
 .idea/
 .vscode/
 *.swp
+.netlify/
+
+deploy-*.zip
