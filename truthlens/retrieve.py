@@ -67,8 +67,9 @@ class Retriever:
             titles = [h["title"] for h in r.json().get("query", {}).get("search", [])]
             if not titles:
                 return []
-            r = requests.get(api, params={"action": "query", "prop": "extracts", "explaintext": 1, "exchars": 2500,
-                                          "titles": "|".join(titles), "redirects": 1, "format": "json"}, headers=HEADERS, timeout=15)
+            r = requests.get(api, params={"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1,
+                                          "exchars": 1400, "exlimit": 4, "titles": "|".join(titles),
+                                          "redirects": 1, "format": "json"}, headers=HEADERS, timeout=15)
             out = []
             for page in r.json().get("query", {}).get("pages", {}).values():
                 text = _clean(page.get("extract", ""))
@@ -130,10 +131,10 @@ class Retriever:
 
         pool = []
         if self.cfg.sources in ("both", "wiki"):
-            for q in qs_en[:2]:
+            for q in qs_en[:4]:
                 pool += self._wiki(q, "en")
             if orig:
-                for q in qs_orig[:2]:
+                for q in qs_orig[:3]:
                     pool += self._wiki(q, orig)
         if self.cfg.sources in ("both", "web"):
             seen = []

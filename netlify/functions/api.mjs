@@ -164,7 +164,7 @@ async function searchWikipedia(query, lang) {
     if (!sRes.ok) return [];
     const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=1800&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
+    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
       headers: WIKI_HEADERS,
       signal: AbortSignal.timeout(3500),
     });
@@ -221,7 +221,7 @@ function rerank(claim, pool, useTrust) {
     }
   }
   uniq.sort((a, b) => b.score - a.score);
-  return uniq.slice(0, 6);
+  return uniq.slice(0, 8);
 }
 
 function jsonResp(code, payload) {
@@ -254,15 +254,15 @@ export default async (req) => {
       const lang = String(body.lang || "en");
       const opts = body.options || {};
       const srcMode = opts.sources || "both";
-      const qsEn = (opts.en !== false || lang === "en") ? (body.queries_en || [claim]).slice(0, 2) : [];
-      const qsOrig = lang !== "en" ? (body.queries_orig || [claim]).slice(0, 2) : [];
+      const qsEn = (opts.en !== false || lang === "en") ? (body.queries_en || [claim]).slice(0, 4) : [];
+      const qsOrig = lang !== "en" ? (body.queries_orig || [claim]).slice(0, 3) : [];
       const fetches = [];
       if (srcMode === "both" || srcMode === "wiki") {
         for (const q of qsEn) fetches.push(searchWikipedia(q, "en"));
         for (const q of qsOrig) fetches.push(searchWikipedia(q, lang));
       }
       if (srcMode === "both" || srcMode === "web") {
-        for (const q of [...qsOrig, ...qsEn].slice(0, 2)) fetches.push(searchDuckDuckGo(q));
+        for (const q of [...qsOrig, ...qsEn].slice(0, 3)) fetches.push(searchDuckDuckGo(q));
       }
       const pool = [];
       (await Promise.all(fetches)).forEach((arr) => pool.push(...arr));
@@ -288,21 +288,22 @@ export default async (req) => {
         llmCfg,
         `Analyze this text for fact-checking. Detect language code ("en","hi","pa", etc.). ` +
         `Extract up to 3 checkable claims preserving negations strictly. ` +
+        `For queries_en/queries_orig, write up to 4 short encyclopedic keyword queries — ONE per key person, invention, event, or date in the claim (do NOT search the full sentence). ` +
         `Return JSON only: {"lang":"en","claims":[{"claim":"...","subclaims":["..."],"queries_en":["..."],"queries_orig":["..."]}]}\n\nText: ${text}`
       );
       const lang = plan?.lang || "en";
       const claims = (plan?.claims || [{ claim: text, subclaims: [text], queries_en: [text], queries_orig: [] }]).slice(0, 3);
       const results = await Promise.all(claims.map(async (c) => {
         const pool = [];
-        const qsEn = (opts.en !== false || lang === "en") ? (c.queries_en || [c.claim]).slice(0, 2) : [];
-        const qsOrig = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 2) : [];
+        const qsEn = (opts.en !== false || lang === "en") ? (c.queries_en || [c.claim]).slice(0, 4) : [];
+        const qsOrig = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 3) : [];
         const fetches = [];
         if (srcMode === "both" || srcMode === "wiki") {
           for (const q of qsEn) fetches.push(searchWikipedia(q, "en"));
           for (const q of qsOrig) fetches.push(searchWikipedia(q, lang));
         }
         if (srcMode === "both" || srcMode === "web") {
-          for (const q of [...qsOrig, ...qsEn].slice(0, 2)) fetches.push(searchDuckDuckGo(q));
+          for (const q of [...qsOrig, ...qsEn].slice(0, 3)) fetches.push(searchDuckDuckGo(q));
         }
         (await Promise.all(fetches)).forEach((arr) => pool.push(...arr));
         const ev = rerank(c.claim, pool, opts.trust !== false);
