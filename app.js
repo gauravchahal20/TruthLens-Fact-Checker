@@ -116,9 +116,10 @@
 
   function parseJsonLoose(raw) {
     const clean = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-    try { return JSON.parse(clean); } catch {}
+    const tryParse = (s) => JSON.parse(s.replace(/,\s*([}\]])/g, "$1"));
+    try { return tryParse(clean); } catch {}
     const m = clean.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
-    if (m) return JSON.parse(m[0]);
+    if (m) return tryParse(m[0]);
     throw new Error("Model did not return valid JSON.");
   }
 
@@ -150,10 +151,16 @@
           continue;
         }
         if (res.ok) {
-          cfg._workingModel = candidates[i];
           const data = await res.json();
           const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          return parseJsonLoose(txt);
+          try {
+            const parsed = parseJsonLoose(txt);
+            cfg._workingModel = candidates[i];
+            return parsed;
+          } catch {
+            lastStatus = 502;
+            continue;
+          }
         }
         lastStatus = res.status;
         if (res.status === 401 || res.status === 403) throw new Error("Gemini API key rejected. Check your key in Add API Key.");
@@ -197,15 +204,26 @@
     const sJson = await sRes.json();
     const titles = (sJson?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`);
+    const [eRes, topRes] = await Promise.all([
+      fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`),
+      fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=4000&titles=${encodeURIComponent(titles[0])}&redirects=1&format=json&origin=*`).catch(() => null),
+    ]);
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
+    if (topRes && topRes.ok) {
+      const topPages = Object.values((await topRes.json())?.query?.pages || {});
+      const topExtract = topPages[0]?.extract;
+      if (topExtract && pages.length) {
+        const match = pages.find((p) => (p.title || "").toLowerCase() === (topPages[0].title || "").toLowerCase());
+        if (match && topExtract.length > (match.extract || "").length) match.extract = topExtract;
+      }
+    }
     const rankOf = new Map(titles.map((t, idx) => [t.toLowerCase(), idx]));
     pages.sort((a, b) => (rankOf.get((a.title || "").toLowerCase()) ?? 99) - (rankOf.get((b.title || "").toLowerCase()) ?? 99));
-    return pages.filter((p) => p.extract).map((p) => ({
+    return pages.filter((p) => p.extract).map((p, idx) => ({
       title: p.title,
       url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
-      text: p.extract.replace(/\s+/g, " ").trim().slice(0, 1400),
+      text: p.extract.replace(/\s+/g, " ").trim().slice(0, idx === 0 ? 3200 : 1800),
       source: "wikipedia",
       credibility: 0.8,
     }));
