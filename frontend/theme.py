@@ -72,6 +72,7 @@ h1,h2,h3,h4{font-weight:500 !important; letter-spacing:-.01em;}
 }
 [data-testid="stSidebar"] [role="radiogroup"] p{font-size:.95rem; margin:0;}
 [data-testid="stSidebar"] [data-testid="stWidgetLabel"] p, [data-testid="stSidebar"] label p{font-size:.88rem;}
+[data-testid="stWidgetLabel"] p, [data-testid="stCaptionContainer"] p{color:var(--ink) !important;}
 
 /* ---------- glass cards ---------- */
 .glass{

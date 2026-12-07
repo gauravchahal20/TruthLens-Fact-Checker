@@ -319,13 +319,13 @@ else:
         theme.api_status_bar(key_state, active_provider_name, active_model, _mask_key(host_env_key)),
         unsafe_allow_html=True,
     )
-    c1, c2, c3 = st.columns([1.8, 3.4, 1.3], gap="small")
+    c1, c2, c3 = st.columns([1.8, 3.2, 1.4], gap="small")
     sel_name = c1.selectbox("Provider", list(PROVIDER_PRESETS.keys()), key="_ui_provider",
                             on_change=_on_provider_change, label_visibility="collapsed")
     preset = PROVIDER_PRESETS[sel_name]
     entered_key = c2.text_input("API Key", type="password", placeholder=preset["placeholder"],
                                 key="_ui_api_key", label_visibility="collapsed")
-    save_clicked = c3.button("Save & Use", key="btn_save_key", type="primary", use_container_width=True)
+    save_clicked = c3.button("Apply", key="btn_save_key", type="primary", use_container_width=True)
 
     if preset["backend"] == "openai":
         m1, m2 = st.columns([2.2, 1.8], gap="small")

@@ -821,7 +821,7 @@ class FrontendTests(unittest.TestCase):
             # User adds a custom Groq key via top bar
             at.selectbox[0].select("Groq").run()
             at.text_input[0].input("gsk_user_1234567890abcd").run()
-            save_btn = [b for b in at.button if b.label == "Save & Use"][0]
+            save_btn = [b for b in at.button if b.label == "Apply"][0]
             save_btn.click().run()
             rendered_after = "\n".join(m.value for m in at.markdown)
             self.assertIn("API key active (Session BYOK)", rendered_after)
