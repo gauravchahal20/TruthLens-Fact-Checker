@@ -37,14 +37,17 @@ function lexicalSimilarity(a, b) {
 
 function parseJsonLoose(raw) {
   const clean = String(raw || "").trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
-  try {
-    const parsed = JSON.parse(clean);
+  const tryParse = (s) => {
+    const fixed = s.replace(/,\s*([}\]])/g, "$1");
+    const parsed = JSON.parse(fixed);
     return Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === "object" ? parsed[0] : parsed;
+  };
+  try {
+    return tryParse(clean);
   } catch {}
   const m = clean.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
   if (m) {
-    const parsed = JSON.parse(m[0]);
-    return Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === "object" ? parsed[0] : parsed;
+    return tryParse(m[0]);
   }
   throw new Error("Model did not return valid JSON.");
 }
@@ -86,9 +89,15 @@ async function callLLM(cfg, prompt, image = null) {
         continue;
       }
       if (res.ok) {
-        cfg.model = m; // sticky working model so subsequent steps don't re-hit overloaded models
         const data = await res.json();
-        return parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+        try {
+          const parsed = parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+          cfg.model = m; // sticky working model so subsequent steps don't re-hit overloaded models
+          return parsed;
+        } catch {
+          lastStatus = 502;
+          continue;
+        }
       }
       lastStatus = res.status;
       if (res.status === 401 || res.status === 403) {
@@ -164,22 +173,70 @@ async function searchWikipedia(query, lang) {
     if (!sRes.ok) return [];
     const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
-      headers: WIKI_HEADERS,
-      signal: AbortSignal.timeout(3000),
-    });
+    const [eRes, topRes] = await Promise.all([
+      fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
+        headers: WIKI_HEADERS,
+        signal: AbortSignal.timeout(3000),
+      }),
+      fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=4000&titles=${encodeURIComponent(titles[0])}&redirects=1&format=json`, {
+        headers: WIKI_HEADERS,
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => null),
+    ]);
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
+    if (topRes && topRes.ok) {
+      const topPages = Object.values((await topRes.json())?.query?.pages || {});
+      const topExtract = topPages[0]?.extract;
+      if (topExtract && pages.length) {
+        const match = pages.find((p) => (p.title || "").toLowerCase() === (topPages[0].title || "").toLowerCase());
+        if (match && topExtract.length > (match.extract || "").length) match.extract = topExtract;
+      }
+    }
     const rankOf = new Map(titles.map((t, idx) => [t.toLowerCase(), idx]));
     pages.sort((a, b) => (rankOf.get((a.title || "").toLowerCase()) ?? 99) - (rankOf.get((b.title || "").toLowerCase()) ?? 99));
     return pages.filter((p) => p.extract).map((p, idx) => ({
       title: p.title,
       url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
-      text: p.extract.replace(/\s+/g, " ").trim().slice(0, 1500),
+      text: p.extract.replace(/\s+/g, " ").trim().slice(0, idx === 0 ? 3200 : 1800),
       source: "wikipedia",
       credibility: 0.8,
-      rankBonus: 0.08 / (idx + 1),
+      rankBonus: 0.18 / (idx + 1),
     }));
+  } catch {
+    return [];
+  }
+}
+
+async function searchGoogleNews(query) {
+  try {
+    const res = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en&gl=US&ceid=US:en`, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; TruthLens/1.0)" },
+      signal: AbortSignal.timeout(3500),
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items = [];
+    const strip = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
+    const blocks = xml.split(/<item>/i);
+    for (let i = 1; i < blocks.length && items.length < 5; i++) {
+      const b = blocks[i];
+      const titleM = b.match(/<title>([\s\S]*?)<\/title>/i);
+      const linkM = b.match(/<link>([\s\S]*?)<\/link>/i);
+      const srcM = b.match(/<source[^>]*url="([^"]+)"[^>]*>([\s\S]*?)<\/source>/i);
+      const title = strip(titleM?.[1] || "");
+      const url = srcM?.[1] || (linkM?.[1] || "").trim();
+      if (!title || !url.startsWith("http")) continue;
+      items.push({
+        title,
+        url,
+        text: title,
+        source: "web",
+        credibility: credibilityOf(url),
+        rankBonus: 0.06 / (items.length + 1),
+      });
+    }
+    return items;
   } catch {
     return [];
   }
@@ -191,28 +248,28 @@ async function searchDuckDuckGo(query) {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; TruthLens/1.0)" },
       signal: AbortSignal.timeout(3500),
     });
-    if (!res.ok) return [];
-    const html = await res.text();
-    const items = [];
-    const strip = (s) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
-    const blocks = html.split(/class="[^"]*result__body[^"]*"/);
-    for (let i = 1; i < blocks.length && items.length < 6; i++) {
-      const b = blocks[i];
-      const linkM = b.match(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
-      const hrefM = (linkM?.[0] || b).match(/href="([^"]+)"/i);
-      const snipM = b.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
-      if (!hrefM || !snipM) continue;
-      let href = hrefM[1];
-      const uddg = href.match(/uddg=([^&]+)/);
-      if (uddg) href = decodeURIComponent(uddg[1]);
-      if (!href.startsWith("http") || /bing\.com\/aclick|googleadservices|doubleclick/.test(href)) continue;
-      const text = strip(snipM[1]);
-      if (text) items.push({ title: strip(linkM?.[1] || href), url: href, text, source: "web", credibility: credibilityOf(href), rankBonus: 0.06 / (items.length + 1) });
+    if (res.ok && res.status === 200) {
+      const html = await res.text();
+      const items = [];
+      const strip = (s) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+      const blocks = html.split(/class="[^"]*result__body[^"]*"/);
+      for (let i = 1; i < blocks.length && items.length < 6; i++) {
+        const b = blocks[i];
+        const linkM = b.match(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+        const hrefM = (linkM?.[0] || b).match(/href="([^"]+)"/i);
+        const snipM = b.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
+        if (!hrefM || !snipM) continue;
+        let href = hrefM[1];
+        const uddg = href.match(/uddg=([^&]+)/);
+        if (uddg) href = decodeURIComponent(uddg[1]);
+        if (!href.startsWith("http") || /bing\.com\/aclick|googleadservices|doubleclick/.test(href)) continue;
+        const text = strip(snipM[1]);
+        if (text) items.push({ title: strip(linkM?.[1] || href), url: href, text, source: "web", credibility: credibilityOf(href), rankBonus: 0.06 / (items.length + 1) });
+      }
+      if (items.length) return items;
     }
-    return items;
-  } catch {
-    return [];
-  }
+  } catch {}
+  return await searchGoogleNews(query);
 }
 
 function rerankByGroups(claim, groups, useTrust) {
