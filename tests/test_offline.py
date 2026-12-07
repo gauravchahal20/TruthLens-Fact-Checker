@@ -875,6 +875,26 @@ class FrontendTests(unittest.TestCase):
             llm.json("ocr", kind="image", image=(b"img", "image/png"))
         self.assertIn("Gemini only", str(ctx.exception))
 
+    def test_public_seo_site_has_zero_streamlit_branding(self):
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        pub = os.path.join(root_dir, "public")
+        for fname in ("index.html", "robots.txt", "sitemap.xml", "manifest.webmanifest", "app.js", "styles.css"):
+            self.assertTrue(os.path.exists(os.path.join(pub, fname)), msg=fname)
+        with open(os.path.join(pub, "index.html"), encoding="utf-8") as f:
+            html_src = f.read()
+        self.assertNotIn("streamlit", html_src.lower())
+        self.assertIn("application/ld+json", html_src)
+        self.assertIn("FAQPage", html_src)
+        self.assertIn("Add API Key", html_src)
+
+    def test_server_serialize_result(self):
+        import server
+        p = make({"plan": plan, "verify": verdict("SUPPORTED", 0.91)}, use_calibration=False)
+        res = p.check_claim("Paris is in France")
+        payload = server._serialize_result(res)
+        self.assertEqual(payload["label"], "SUPPORTED")
+        self.assertGreater(payload["evidence_strength"], 0.7)
+
 
 if __name__ == "__main__":
     unittest.main()
