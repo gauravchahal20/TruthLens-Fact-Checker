@@ -108,6 +108,18 @@ class TruthLensHandler(SimpleHTTPRequestHandler):
         pipe = Pipeline(cfg, cache=SHARED_CACHE)
 
         try:
+            if self.path == "/api/search":
+                claim = (data.get("claim") or "").strip()
+                if not claim:
+                    return self._send_json(400, {"error": "claim is required."})
+                ev = pipe.retriever.search(
+                    claim,
+                    lang=data.get("lang") or "en",
+                    queries_en=data.get("queries_en") or [claim],
+                    queries_orig=data.get("queries_orig") or [],
+                )
+                return self._send_json(200, {"evidence": [e.to_dict() for e in ev]})
+
             if self.path == "/api/verify":
                 text = (data.get("text") or "").strip()
                 if not text:

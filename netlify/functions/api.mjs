@@ -58,7 +58,8 @@ const GEMINI_FALLBACK_CHAIN = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = null) {
+async function callLLM(cfg, prompt, image = null) {
+  const { provider, apiKey, baseUrl, model } = cfg;
   if (provider === "gemini") {
     if (!apiKey) throw new Error("Gemini API key is required.");
     const parts = image ? [{ inline_data: { mime_type: image.mime, data: image.b64 } }, { text: prompt }] : [{ text: prompt }];
@@ -85,6 +86,7 @@ async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = nul
         continue;
       }
       if (res.ok) {
+        cfg.model = m; // sticky working model so subsequent steps don't re-hit overloaded models
         const data = await res.json();
         return parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
       }
@@ -247,6 +249,26 @@ export default async (req) => {
   };
 
   try {
+    if (url.pathname === "/api/search") {
+      const claim = String(body.claim || "").trim();
+      const lang = String(body.lang || "en");
+      const opts = body.options || {};
+      const srcMode = opts.sources || "both";
+      const qsEn = (opts.en !== false || lang === "en") ? (body.queries_en || [claim]).slice(0, 2) : [];
+      const qsOrig = lang !== "en" ? (body.queries_orig || [claim]).slice(0, 2) : [];
+      const fetches = [];
+      if (srcMode === "both" || srcMode === "wiki") {
+        for (const q of qsEn) fetches.push(searchWikipedia(q, "en"));
+        for (const q of qsOrig) fetches.push(searchWikipedia(q, lang));
+      }
+      if (srcMode === "both" || srcMode === "web") {
+        for (const q of [...qsOrig, ...qsEn].slice(0, 2)) fetches.push(searchDuckDuckGo(q));
+      }
+      const pool = [];
+      (await Promise.all(fetches)).forEach((arr) => pool.push(...arr));
+      return jsonResp(200, { evidence: rerank(claim, pool, opts.trust !== false) });
+    }
+
     if (url.pathname === "/api/ocr") {
       if (!body.image_b64) return jsonResp(400, { error: "image_b64 is required." });
       const out = await callLLM(

@@ -128,8 +128,9 @@
     }
     if (cfg.backend === "gemini") {
       const parts = imageData ? [{ inline_data: { mime_type: imageData.mime, data: imageData.b64 } }, { text: prompt }] : [{ text: prompt }];
+      const preferred = cfg._workingModel || cfg.model || "gemini-3.5-flash-lite";
       const fallback = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash"];
-      const candidates = [cfg.model || "gemini-3.5-flash-lite", ...fallback.filter((m) => m !== cfg.model)].slice(0, 4);
+      const candidates = [preferred, ...fallback.filter((m) => m !== preferred)].slice(0, 4);
       let lastStatus = 503;
       for (let i = 0; i < candidates.length; i++) {
         if (i > 0) await new Promise((r) => setTimeout(r, 250));
@@ -149,6 +150,7 @@
           continue;
         }
         if (res.ok) {
+          cfg._workingModel = candidates[i];
           const data = await res.json();
           const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
           return parseJsonLoose(txt);
@@ -225,7 +227,37 @@
     return data.results || [];
   }
 
-  async function verifyDirectBrowser(cfg, text, opts) {
+  async function retrieveEvidence(hasSearchApi, c, lang, opts) {
+    if (hasSearchApi) {
+      try {
+        const res = await fetch("./api/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            claim: c.claim,
+            lang,
+            queries_en: c.queries_en || [c.claim],
+            queries_orig: c.queries_orig || [],
+            options: opts,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data.evidence)) return data.evidence;
+        }
+      } catch {}
+    }
+    const queries = [...(opts.en || lang === "en" ? (c.queries_en || [c.claim]).slice(0, 2) : [])];
+    const origQueries = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 2) : [];
+    const evRaw = [];
+    for (const q of queries) evRaw.push(...await searchWikipedia(q, "en"));
+    for (const q of origQueries) evRaw.push(...await searchWikipedia(q, lang));
+    const seen = new Set();
+    return evRaw.filter((e) => !seen.has(e.url) && seen.add(e.url)).slice(0, 6);
+  }
+
+  async function verifyDirectBrowser(cfg, text, opts, hasSearchApi = false) {
+    showMsg("1/3 Analyzing claim and language…");
     const planPrompt = `Analyze this text for fact-checking. Detect language code ("en", "hi", "pa", etc.). ` +
       `Split into up to 3 atomic checkable claims while strictly preserving negations (never/not). ` +
       `Return JSON only: {"lang":"en","claims":[{"claim":"...","subclaims":["..."],"queries_en":["..."],"queries_orig":["..."]}]}\n\nText: ${text}`;
@@ -235,17 +267,14 @@
     const claims = (plan?.claims || [{ claim: text, subclaims: [text], queries_en: [text], queries_orig: [] }]).slice(0, 3);
     const out = [];
 
-    for (const c of claims) {
-      const queries = [...(opts.en || lang === "en" ? (c.queries_en || [c.claim]).slice(0, 2) : [])];
-      const origQueries = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 2) : [];
-      const evRaw = [];
-      for (const q of queries) evRaw.push(...await searchWikipedia(q, "en"));
-      for (const q of origQueries) evRaw.push(...await searchWikipedia(q, lang));
-      const seen = new Set();
-      const ev = evRaw.filter((e) => !seen.has(e.url) && seen.add(e.url)).slice(0, 6);
+    for (let ci = 0; ci < claims.length; ci++) {
+      const c = claims[ci];
+      showMsg(`2/3 Searching live sources for claim ${ci + 1}/${claims.length}…`);
+      const ev = await retrieveEvidence(hasSearchApi, c, lang, opts);
 
       const evTxt = ev.length ? ev.map((e, i) => `[${i}] (${e.source}) ${e.title}: ${e.text}`).join("\n\n") : "No evidence retrieved.";
       const subs = opts.split && (c.subclaims || []).length ? c.subclaims : [c.claim];
+      showMsg(`3/3 Verifying against ${ev.length} retrieved sources…`);
       const verPrompt = `Fact-check each sub-claim strictly against the evidence below. Never cite missing indices. ` +
         `Confidence scale: 0.15-0.45 unclear, 0.50-0.75 mixed, 0.80-0.92 well-supported, 0.93-0.99 unambiguous.\n` +
         `Return JSON only: {"subclaims":[{"id":0,"label":"SUPPORTED|REFUTED|NOT_ENOUGH_INFO","confidence":0.85,"stances":{"0":"supports|refutes"},"reason":"..."}],"explanation":"...","share_text":"..."}\n\n` +
@@ -339,14 +368,14 @@
     showMsg("Checking sources and verifying claim…");
     $("resultsArea").innerHTML = "";
     try {
-      let baseUrl = "";
+      let hasBackend = false;
       if (window.location.protocol.startsWith("http")) {
         const probe = await fetch("./api/health").catch(() => null);
-        if (probe && probe.ok) baseUrl = ".";
+        if (probe && probe.ok) hasBackend = true;
       }
-      const results = baseUrl
-        ? await verifyViaBackend(baseUrl, cfg, text, opts)
-        : await verifyDirectBrowser(cfg, text, opts);
+      const results = (hasBackend && cfg.backend === "anthropic")
+        ? await verifyViaBackend(".", cfg, text, opts)
+        : await verifyDirectBrowser(cfg, text, opts, hasBackend);
       showMsg("");
       renderResults(results);
     } catch (err) {
