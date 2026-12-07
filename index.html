@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TruthLens — Free Multilingual AI Fact Checker (English, Hindi, Punjabi)</title>
+  <meta name="description" content="Fact-check news, viral claims, and WhatsApp forwards in English, Hindi, and Punjabi using Retrieval-Augmented Generation (RAG), Wikipedia & web evidence, and your own AI API key.">
+  <meta name="keywords" content="AI fact checker, fake news detector, WhatsApp forward checker, Hindi fact check, Punjabi fact check, RAG verification, Gemini, OpenAI, Groq, OpenRouter">
+  <meta name="robots" content="index, follow">
+  <meta name="author" content="Gaurav Chahal, Divesh Thakur">
+  <link rel="canonical" href="https://gauravchahal20.github.io/TruthLens-Fact-Checker/">
+  <link rel="icon" type="image/png" href="./favicon.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+
+  <!-- OpenGraph / WhatsApp / Social Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="TruthLens">
+  <meta property="og:title" content="TruthLens — Free Multilingual AI Fact Checker">
+  <meta property="og:description" content="Verify viral claims and WhatsApp forwards in English, Hindi, and Punjabi with live evidence citations and any AI API key.">
+  <meta property="og:url" content="https://gauravchahal20.github.io/TruthLens-Fact-Checker/">
+  <meta property="og:image" content="https://gauravchahal20.github.io/TruthLens-Fact-Checker/favicon.png">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="TruthLens — Free Multilingual AI Fact Checker">
+  <meta name="twitter:description" content="Verify claims in English, Hindi, and Punjabi with Wikipedia, web sources, and your own AI API key.">
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+
+  <!-- Structured Data for Google Rich Results -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "WebApplication",
+        "name": "TruthLens AI Fact Checker",
+        "url": "https://gauravchahal20.github.io/TruthLens-Fact-Checker/",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Web",
+        "inLanguage": ["en", "hi", "pa"],
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": [
+          { "@type": "Person", "name": "Gaurav Chahal" },
+          { "@type": "Person", "name": "Divesh Thakur" }
+        ],
+        "description": "Multilingual Retrieval-Augmented Generation (RAG) fact-checking web app supporting English, Hindi, and Punjabi claims with source credibility ranking."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "How does TruthLens verify viral claims and WhatsApp forwards?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "TruthLens breaks complex messages into individual factual statements, searches Wikipedia and web sources in both the original language and English, ranks trusted sources higher, and cites matching evidence before giving a Supported, Refuted, or Not Enough Info verdict."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which languages and AI providers does TruthLens support?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "TruthLens supports English, Hindi, and Punjabi (plus other languages) and works with Gemini, OpenAI, Anthropic Claude, Groq, Cerebras, DeepSeek, Mistral, OpenRouter, Together AI, xAI, Hugging Face, NVIDIA NIM, Fireworks AI, Perplexity, and custom Ollama/vLLM endpoints."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Is my API key stored on a server?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Your API key stays strictly in your browser session storage and is never persisted on shared servers or logged to disk."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <header class="topbar">
+      <a class="brand" href="./">
+        <img src="./logo.svg" width="40" height="40" alt="TruthLens Logo">
+        <span>TruthLens</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary Navigation">
+        <a href="#checker">Fact Checker</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/gauravchahal20/TruthLens-Fact-Checker" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </header>
+
+    <!-- Top-line BYOK Status Row -->
+    <div class="api-row">
+      <div id="apiStatusBar" class="api-bar missing">
+        <span><strong>⚠ API key not added</strong> — Click <strong>Add API Key</strong> to enter your own key and verify live claims.</span>
+      </div>
+      <button id="btnToggleDrawer" class="btn btn-primary" type="button">Add API Key</button>
+      <button id="btnClearKey" class="btn btn-secondary hidden" type="button">Clear Key</button>
+    </div>
+
+    <!-- Collapsible Multi-Provider API Key Drawer -->
+    <section id="apiDrawer" class="glass drawer hidden" aria-label="API Key Configuration">
+      <div class="grid-3">
+        <div>
+          <label class="field-lbl" for="providerSelect">AI Provider</label>
+          <select id="providerSelect"></select>
+        </div>
+        <div>
+          <label class="field-lbl" for="apiKeyInput">API Key (session-only)</label>
+          <input id="apiKeyInput" type="password" placeholder="Paste your API key...">
+        </div>
+        <div style="align-self:end;">
+          <button id="btnApplyKey" class="btn btn-primary" type="button">Apply</button>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <label class="field-lbl" for="modelInput">Model Name</label>
+          <input id="modelInput" type="text" placeholder="gemini-3.1-flash-lite">
+        </div>
+        <div id="baseUrlGroup">
+          <label class="field-lbl" for="baseUrlInput">API Base URL</label>
+          <input id="baseUrlInput" type="text" placeholder="https://api.openai.com/v1">
+        </div>
+      </div>
+      <details style="margin-top:0.65rem;">
+        <summary style="cursor:pointer;font-size:0.82rem;color:var(--muted);">Optional: Custom Python Backend URL (for DuckDuckGo + Anthropic CORS)</summary>
+        <div style="margin-top:0.45rem;">
+          <input id="backendUrlInput" type="text" placeholder="Leave blank for direct browser RAG, or enter https://your-backend.onrender.com">
+        </div>
+      </details>
+      <div id="providerHelp" class="hint"></div>
+    </section>
+
+    <main id="checker">
+      <section class="glass hero">
+        <img src="./logo.svg" width="70" height="70" alt="TruthLens emblem">
+        <h1>Verify Any Claim, News, or WhatsApp Forward</h1>
+        <p>Free multilingual AI fact-checker for English, हिन्दी, and ਪੰਜਾਬੀ powered by live Wikipedia &amp; web evidence with clickable citations.</p>
+      </section>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="text" type="button">Check a Claim</button>
+        <button class="tab-btn" data-tab="image" type="button">From an Image</button>
+      </div>
+
+      <!-- Text Tab -->
+      <section id="tabText">
+        <div class="examples">
+          <button class="ex-card ex-0" type="button" data-ex="The Great Wall of China is visible from space with the naked eye."><span>English myth</span></button>
+          <button class="ex-card ex-1" type="button" data-ex="ताजमहल दिल्ली में स्थित है और इसे 1950 में बनवाया गया था।"><span>हिन्दी</span></button>
+          <button class="ex-card ex-2" type="button" data-ex="ਅੰਮ੍ਰਿਤਸਰ ਵਿੱਚ ਸ੍ਰੀ ਹਰਿਮੰਦਰ ਸਾਹਿਬ ਸਥਿਤ ਹੈ।"><span>ਪੰਜਾਬੀ</span></button>
+          <button class="ex-card ex-3" type="button" data-ex="Forwarded: Drinking hot water every morning cures diabetes completely. Also, Chandigarh was designed by Le Corbusier."><span>WhatsApp forward</span></button>
+        </div>
+
+        <label class="field-lbl" for="claimInput" style="font-size:0.86rem;">Enter a factual claim or forwarded message</label>
+        <textarea id="claimInput" placeholder="Ask anything… e.g. “Drinking hot water cures diabetes completely.”"></textarea>
+
+        <div class="opts">
+          <label title="Splits long messages into separate facts before checking."><input id="optSplit" type="checkbox" checked> Break into smaller facts</label>
+          <label title="Searches English sources alongside Hindi/Punjabi queries."><input id="optEn" type="checkbox" checked> Search English sources too</label>
+          <label title="Prioritizes government, academic, WHO, Reuters, and Wikipedia sources."><input id="optTrust" type="checkbox" checked> Prefer trusted sources</label>
+          <label title="Runs a second review when confidence is low or sources disagree."><input id="optDebate" type="checkbox" checked> Double-check uncertain claims</label>
+          <label>Evidence sources:
+            <select id="optSources">
+              <option value="both" selected>Both</option>
+              <option value="wiki">Wikipedia</option>
+              <option value="web">Web</option>
+            </select>
+          </label>
+        </div>
+
+        <button id="btnCheck" class="btn btn-primary" type="button">Check Claim</button>
+      </section>
+
+      <!-- Image OCR Tab -->
+      <section id="tabImage" class="glass hidden">
+        <label class="field-lbl" for="imageInput">Upload a meme or screenshot (Gemini API key extracts claim text automatically)</label>
+        <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp">
+        <div id="imagePreviewWrap" class="hidden" style="margin-top:0.85rem;">
+          <img id="imagePreview" alt="Uploaded claim preview" style="max-width:100%;max-height:300px;border-radius:16px;">
+        </div>
+        <div style="margin-top:0.85rem;">
+          <button id="btnExtractImage" class="btn btn-primary" type="button">Read Claim from Image</button>
+        </div>
+      </section>
+
+      <div id="statusMsg"></div>
+      <section id="resultsArea" aria-live="polite"></section>
+    </main>
+
+    <!-- Non-intrusive Ad / Sponsor Slot -->
+    <aside class="ad-slot" aria-label="Sponsor or AdSense Placement">
+      <strong>Ad / Sponsor Placement Ready</strong> — Zero-cost deployment ready for Google AdSense or affiliate banners once paired with a free student custom domain (e.g., <code>.me</code> or <code>.tech</code> via GitHub Student Pack).
+    </aside>
+
+    <!-- Indexable SEO Content Sections -->
+    <section id="how-it-works" class="seo-grid">
+      <article class="glass seo-card">
+        <h2>1. Claim Breakdown &amp; Language Detection</h2>
+        <p>TruthLens automatically detects English, Hindi (हिन्दी), and Punjabi (ਪੰਜਾਬੀ), separates multi-part WhatsApp forwards into atomic factual claims, and generates targeted cross-lingual search queries.</p>
+      </article>
+      <article class="glass seo-card">
+        <h2>2. Trusted Evidence Retrieval (RAG)</h2>
+        <p>Evidence is fetched from live Wikipedia and web search rather than relying on LLM memory alone. Authoritative domains such as WHO, <code>.gov.in</code>, Reuters, Nature, and fact-checkers are ranked above blogs.</p>
+      </article>
+      <article class="glass seo-card">
+        <h2>3. Grounded Verdict &amp; Share Text</h2>
+        <p>Every verdict requires cited evidence, displays an explicit Evidence Grounding score, and generates a concise, polite forward-ready correction message you can paste back into family or group chats.</p>
+      </article>
+    </section>
+
+    <section id="faq" class="faq-list">
+      <div class="glass">
+        <h2 style="margin-top:0;">Frequently Asked Questions</h2>
+        <div class="faq-item">
+          <h3>Why use my own API key?</h3>
+          <p>Bringing your own key eliminates shared rate limits so thousands of independent users can verify claims simultaneously at zero server cost, using Gemini free tier, Groq, OpenAI, OpenRouter, or local Ollama.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How can I host TruthLens on my own domain for $0?</h3>
+          <p>Host this static SEO frontend free on GitHub Pages or Cloudflare Pages and attach a free <code>.me</code> or <code>.tech</code> domain via the GitHub Student Developer Pack for full search indexing and AdSense eligibility.</p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p><strong>TruthLens — Fact-Checking AI Using RAG</strong> · Built by <strong>Gaurav Chahal</strong> (CO24321) &amp; <strong>Divesh Thakur</strong> (CO24319) · <a href="https://github.com/gauravchahal20/TruthLens-Fact-Checker">Source Code</a> · <a href="./sitemap.xml">Sitemap</a></p>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
