@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://gauravchahal20.github.io/TruthLens-Fact-Checker/sitemap.xml
+Sitemap: https://truthlens-verify.netlify.app/sitemap.xml
