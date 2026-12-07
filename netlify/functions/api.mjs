@@ -208,20 +208,35 @@ async function searchDuckDuckGo(query) {
   }
 }
 
-function rerank(claim, pool, useTrust) {
-  const uniq = [];
-  const seen = new Set();
-  for (const e of pool) {
-    const k = `${e.url}|${e.text.slice(0, 80)}`;
-    if (!seen.has(k)) {
-      seen.add(k);
-      e.credibility = credibilityOf(e.url);
-      e.score = lexicalSimilarity(claim, e.text) + (useTrust ? 0.15 * e.credibility : 0);
-      uniq.push(e);
+function rerankByGroups(claim, groups, useTrust) {
+  const scoredGroups = groups.map((pool) => {
+    const uniq = [];
+    const seen = new Set();
+    for (const e of pool) {
+      const k = `${e.url}|${e.text.slice(0, 80)}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        const cred = credibilityOf(e.url);
+        uniq.push({ ...e, credibility: cred, score: lexicalSimilarity(claim, e.text) + (useTrust ? 0.15 * cred : 0) });
+      }
+    }
+    uniq.sort((a, b) => b.score - a.score);
+    return uniq;
+  });
+  // Round-robin pick across each query group first so every entity/sub-query is represented
+  const out = [];
+  const usedUrls = new Set();
+  for (let round = 0; round < 4 && out.length < 8; round++) {
+    for (const grp of scoredGroups) {
+      if (out.length >= 8) break;
+      const item = grp.find((x) => !usedUrls.has(x.url));
+      if (item) {
+        usedUrls.add(item.url);
+        out.push(item);
+      }
     }
   }
-  uniq.sort((a, b) => b.score - a.score);
-  return uniq.slice(0, 8);
+  return out;
 }
 
 function jsonResp(code, payload) {
@@ -264,9 +279,8 @@ export default async (req) => {
       if (srcMode === "both" || srcMode === "web") {
         for (const q of [...qsOrig, ...qsEn].slice(0, 3)) fetches.push(searchDuckDuckGo(q));
       }
-      const pool = [];
-      (await Promise.all(fetches)).forEach((arr) => pool.push(...arr));
-      return jsonResp(200, { evidence: rerank(claim, pool, opts.trust !== false) });
+      const groups = await Promise.all(fetches);
+      return jsonResp(200, { evidence: rerankByGroups(claim, groups, opts.trust !== false) });
     }
 
     if (url.pathname === "/api/ocr") {
@@ -305,13 +319,14 @@ export default async (req) => {
         if (srcMode === "both" || srcMode === "web") {
           for (const q of [...qsOrig, ...qsEn].slice(0, 3)) fetches.push(searchDuckDuckGo(q));
         }
-        (await Promise.all(fetches)).forEach((arr) => pool.push(...arr));
-        const ev = rerank(c.claim, pool, opts.trust !== false);
+        const groups = await Promise.all(fetches);
+        const ev = rerankByGroups(c.claim, groups, opts.trust !== false);
         const subs = opts.split !== false && (c.subclaims || []).length ? c.subclaims : [c.claim];
         const evTxt = ev.length ? ev.map((e, i) => `[${i}] (${e.source}) ${e.title}: ${e.text}`).join("\n\n") : "No evidence retrieved.";
         const ver = await callLLM(
           llmCfg,
-          `Fact-check each sub-claim strictly using the evidence below. Cite only valid indices.\n` +
+          `Fact-check each sub-claim strictly using the evidence below. Cite only valid indices. ` +
+          `Combine dates, lifespans, or facts across multiple evidence snippets ([0], [1], [2], ...) when evaluating overlaps.\n` +
           `Confidence rubric: 0.15-0.45 unclear, 0.50-0.75 mixed, 0.80-0.92 strong, 0.93-0.99 unambiguous.\n` +
           `Return JSON only: {"subclaims":[{"id":0,"label":"SUPPORTED|REFUTED|NOT_ENOUGH_INFO","confidence":0.85,"stances":{"0":"supports|refutes"},"reason":"..."}],"explanation":"...","share_text":"..."}\n\n` +
           `Claim: ${c.claim}\nSub-claims:\n${subs.map((s, i) => `${i}: ${s}`).join("\n")}\n\nEvidence:\n${evTxt}`
