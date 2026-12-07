@@ -249,12 +249,20 @@
     }
     const queries = [...(opts.en || lang === "en" ? (c.queries_en || [c.claim]).slice(0, 4) : [])];
     const origQueries = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 3) : [];
-    const evRaw = (await Promise.all([
+    const groups = await Promise.all([
       ...queries.map((q) => searchWikipedia(q, "en")),
       ...origQueries.map((q) => searchWikipedia(q, lang)),
-    ])).flat();
+    ]);
+    const out = [];
     const seen = new Set();
-    return evRaw.filter((e) => !seen.has(e.url) && seen.add(e.url)).slice(0, 8);
+    for (let round = 0; round < 3 && out.length < 8; round++) {
+      for (const grp of groups) {
+        if (out.length >= 8) break;
+        const item = grp.find((e) => !seen.has(e.url));
+        if (item) { seen.add(item.url); out.push(item); }
+      }
+    }
+    return out;
   }
 
   async function verifyDirectBrowser(cfg, text, opts, hasSearchApi = false) {
@@ -278,6 +286,7 @@
       const subs = opts.split && (c.subclaims || []).length ? c.subclaims : [c.claim];
       showMsg(`3/3 Verifying against ${ev.length} retrieved sources…`);
       const verPrompt = `Fact-check each sub-claim strictly against the evidence below. Never cite missing indices. ` +
+        `Combine dates, lifespans, or facts across multiple evidence snippets ([0], [1], [2], ...) when evaluating overlaps. ` +
         `Confidence scale: 0.15-0.45 unclear, 0.50-0.75 mixed, 0.80-0.92 well-supported, 0.93-0.99 unambiguous.\n` +
         `Return JSON only: {"subclaims":[{"id":0,"label":"SUPPORTED|REFUTED|NOT_ENOUGH_INFO","confidence":0.85,"stances":{"0":"supports|refutes"},"reason":"..."}],"explanation":"...","share_text":"..."}\n\n` +
         `Claim: ${c.claim}\nSub-claims:\n${subs.map((s, i) => `${i}: ${s}`).join("\n")}\n\nEvidence:\n${evTxt}`;
