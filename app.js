@@ -1,6 +1,6 @@
 (() => {
   const PRESETS = {
-    "Gemini": { backend: "gemini", url: "", model: "gemini-3.1-flash-lite", ph: "AIza...", help: 'Free tier at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (supports text & image OCR).' },
+    "Gemini": { backend: "gemini", url: "", model: "gemini-2.5-flash", ph: "AIza...", help: 'Free tier at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> (supports text & image OCR).' },
     "OpenAI": { backend: "openai", url: "https://api.openai.com/v1", model: "gpt-4o-mini", ph: "sk-...", help: "Official OpenAI API key." },
     "Anthropic (Claude)": { backend: "anthropic", url: "https://api.anthropic.com/v1", model: "claude-3-5-haiku-latest", ph: "sk-ant-...", help: "Requires TruthLens Python Backend URL (Anthropic blocks direct browser CORS)." },
     "Groq": { backend: "openai", url: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", ph: "gsk_...", help: 'Fast free & paid inference via <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com</a>.' },
@@ -128,23 +128,36 @@
     }
     if (cfg.backend === "gemini") {
       const parts = imageData ? [{ inline_data: { mime_type: imageData.mime, data: imageData.b64 } }, { text: prompt }] : [{ text: prompt }];
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cfg.model)}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts }],
-          generationConfig: { temperature: 0, responseMimeType: "application/json" },
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.text();
-        if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error("Gemini API key or model rejected. Check your key/model in Add API Key.");
-        if (res.status === 429) throw new Error("Gemini rate limit or quota reached. Try another provider or wait a moment.");
-        throw new Error(`Gemini error (${res.status}): ${err.slice(0, 160)}`);
+      const fallback = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
+      const candidates = [cfg.model || "gemini-2.5-flash", ...fallback.filter((m) => m !== cfg.model)].slice(0, 4);
+      let lastStatus = 503;
+      for (let i = 0; i < candidates.length; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, 700 * i));
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidates[i])}:generateContent?key=${encodeURIComponent(cfg.key)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { temperature: 0, responseMimeType: "application/json" },
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          return parseJsonLoose(txt);
+        }
+        lastStatus = res.status;
+        if (res.status === 401 || res.status === 403) throw new Error("Gemini API key rejected. Check your key in Add API Key.");
+        if (res.status === 400) {
+          const err = await res.text().catch(() => "");
+          if (/api_key_invalid|api key not valid/i.test(err)) throw new Error("Gemini API key is invalid. Check your key in Add API Key.");
+          continue;
+        }
+        if (res.status === 429 && i === candidates.length - 1) throw new Error("Gemini rate limit or quota reached. Try another provider or wait a moment.");
+        if ([404, 429, 500, 502, 503, 504].includes(res.status)) continue;
+        throw new Error(`Gemini error (HTTP ${res.status}).`);
       }
-      const data = await res.json();
-      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      return parseJsonLoose(txt);
+      throw new Error(`Gemini servers are temporarily overloaded (HTTP ${lastStatus}). Please retry or switch to Groq/OpenAI.`);
     }
     if (imageData) throw new Error("Image OCR requires a Gemini API key or Python backend.");
     const headers = { "Content-Type": "application/json" };
