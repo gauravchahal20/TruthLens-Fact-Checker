@@ -50,10 +50,10 @@ function parseJsonLoose(raw) {
 }
 
 const GEMINI_FALLBACK_CHAIN = [
-  "gemini-2.5-flash",
-  "gemini-2.5-flash-lite",
-  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.6-flash",
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,21 +62,28 @@ async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = nul
   if (provider === "gemini") {
     if (!apiKey) throw new Error("Gemini API key is required.");
     const parts = image ? [{ inline_data: { mime_type: image.mime, data: image.b64 } }, { text: prompt }] : [{ text: prompt }];
-    const primary = model || "gemini-2.5-flash";
+    const primary = model || "gemini-3.5-flash-lite";
     const candidates = [primary, ...GEMINI_FALLBACK_CHAIN.filter((m) => m !== primary)].slice(0, 4);
     let lastStatus = 503;
 
     for (let i = 0; i < candidates.length; i++) {
       const m = candidates[i];
-      if (i > 0) await sleep(700 * i);
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
-        }
-      );
+      if (i > 0) await sleep(250);
+      let res;
+      try {
+        res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(9000),
+            body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
+          }
+        );
+      } catch {
+        lastStatus = 504;
+        continue;
+      }
       if (res.ok) {
         const data = await res.json();
         return parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
@@ -90,18 +97,18 @@ async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = nul
         if (/api_key_invalid|api key not valid/i.test(errBody)) {
           throw new Error("Gemini API key is invalid. Please check your key in Add API Key.");
         }
-        continue; // try next Flash model if model name itself was rejected
+        continue;
       }
       if (res.status === 429) {
         if (i < candidates.length - 1) continue;
         throw new Error("Gemini rate limit or quota exceeded (429). Wait a moment or switch provider.");
       }
-      if (res.status === 503 || res.status === 500 || res.status === 502 || res.status === 504 || res.status === 404) {
-        continue; // failover to next Flash model on high demand / transient 5xx
+      if ([404, 500, 502, 503, 504].includes(res.status)) {
+        continue;
       }
       throw new Error(`Gemini error (HTTP ${res.status}).`);
     }
-    throw new Error(`Gemini servers are temporarily overloaded (HTTP ${lastStatus}). Please try again in a few seconds or switch to Groq/OpenAI.`);
+    throw new Error(`Gemini servers are temporarily busy (HTTP ${lastStatus}). Please retry or switch to Groq/OpenAI.`);
   }
 
   if (image) throw new Error("Image OCR is supported on Gemini only. Switch provider to Gemini or paste claim text.");
@@ -146,11 +153,15 @@ async function searchWikipedia(query, lang) {
   const code = (lang || "en").slice(0, 2).toLowerCase();
   const api = `https://${code}.wikipedia.org/w/api.php`;
   try {
-    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`);
+    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`, {
+      signal: AbortSignal.timeout(3500),
+    });
     if (!sRes.ok) return [];
     const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=1800&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`);
+    const eRes = await fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=1800&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
+      signal: AbortSignal.timeout(3500),
+    });
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
     return pages.filter((p) => p.extract).map((p) => ({
@@ -169,6 +180,7 @@ async function searchDuckDuckGo(query) {
   try {
     const res = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; TruthLens/1.0)" },
+      signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return [];
     const html = await res.text();
