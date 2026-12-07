@@ -70,8 +70,13 @@ class Retriever:
             r = requests.get(api, params={"action": "query", "prop": "extracts", "exintro": 1, "explaintext": 1,
                                           "exchars": 1400, "exlimit": 4, "titles": "|".join(titles),
                                           "redirects": 1, "format": "json"}, headers=HEADERS, timeout=15)
+            rank_of = {t.lower(): idx for idx, t in enumerate(titles)}
+            pages = sorted(
+                r.json().get("query", {}).get("pages", {}).values(),
+                key=lambda p: rank_of.get((p.get("title") or "").lower(), 99),
+            )
             out = []
-            for page in r.json().get("query", {}).get("pages", {}).values():
+            for page in pages:
                 text = _clean(page.get("extract", ""))
                 if text:
                     title = page.get("title", "")

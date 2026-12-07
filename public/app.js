@@ -200,6 +200,8 @@
     const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`);
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
+    const rankOf = new Map(titles.map((t, idx) => [t.toLowerCase(), idx]));
+    pages.sort((a, b) => (rankOf.get((a.title || "").toLowerCase()) ?? 99) - (rankOf.get((b.title || "").toLowerCase()) ?? 99));
     return pages.filter((p) => p.extract).map((p) => ({
       title: p.title,
       url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,

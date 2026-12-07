@@ -159,23 +159,26 @@ async function searchWikipedia(query, lang) {
   try {
     const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`, {
       headers: WIKI_HEADERS,
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(3000),
     });
     if (!sRes.ok) return [];
     const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
     const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
       headers: WIKI_HEADERS,
-      signal: AbortSignal.timeout(3500),
+      signal: AbortSignal.timeout(3000),
     });
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
-    return pages.filter((p) => p.extract).map((p) => ({
+    const rankOf = new Map(titles.map((t, idx) => [t.toLowerCase(), idx]));
+    pages.sort((a, b) => (rankOf.get((a.title || "").toLowerCase()) ?? 99) - (rankOf.get((b.title || "").toLowerCase()) ?? 99));
+    return pages.filter((p) => p.extract).map((p, idx) => ({
       title: p.title,
       url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
       text: p.extract.replace(/\s+/g, " ").trim().slice(0, 1500),
       source: "wikipedia",
       credibility: 0.8,
+      rankBonus: 0.08 / (idx + 1),
     }));
   } catch {
     return [];
@@ -217,7 +220,8 @@ function rerankByGroups(claim, groups, useTrust) {
       if (!seen.has(k)) {
         seen.add(k);
         const cred = credibilityOf(e.url);
-        uniq.push({ ...e, credibility: cred, score: lexicalSimilarity(claim, e.text) + (useTrust ? 0.15 * cred : 0) });
+        const rankBonus = e.rankBonus || 0;
+        uniq.push({ ...e, credibility: cred, score: lexicalSimilarity(claim, e.text) + rankBonus + (useTrust ? 0.15 * cred : 0) });
       }
     }
     uniq.sort((a, b) => b.score - a.score);
