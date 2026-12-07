@@ -164,7 +164,7 @@ async function searchWikipedia(query, lang) {
     if (!sRes.ok) return [];
     const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
+    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
       headers: WIKI_HEADERS,
       signal: AbortSignal.timeout(3000),
     });
@@ -194,16 +194,20 @@ async function searchDuckDuckGo(query) {
     if (!res.ok) return [];
     const html = await res.text();
     const items = [];
-    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
-    const strip = (s) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
-    let m;
-    while ((m = re.exec(html)) !== null && items.length < 6) {
-      let href = m[1];
+    const strip = (s) => s.replace(/<[^>]+>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+    const blocks = html.split(/class="[^"]*result__body[^"]*"/);
+    for (let i = 1; i < blocks.length && items.length < 6; i++) {
+      const b = blocks[i];
+      const linkM = b.match(/<a[^>]*class="[^"]*result__a[^"]*"[^>]*>([\s\S]*?)<\/a>/i);
+      const hrefM = (linkM?.[0] || b).match(/href="([^"]+)"/i);
+      const snipM = b.match(/class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span)>/i);
+      if (!hrefM || !snipM) continue;
+      let href = hrefM[1];
       const uddg = href.match(/uddg=([^&]+)/);
       if (uddg) href = decodeURIComponent(uddg[1]);
       if (!href.startsWith("http") || /bing\.com\/aclick|googleadservices|doubleclick/.test(href)) continue;
-      const text = strip(m[3]);
-      if (text) items.push({ title: strip(m[2]), url: href, text, source: "web", credibility: credibilityOf(href) });
+      const text = strip(snipM[1]);
+      if (text) items.push({ title: strip(linkM?.[1] || href), url: href, text, source: "web", credibility: credibilityOf(href), rankBonus: 0.06 / (items.length + 1) });
     }
     return items;
   } catch {
