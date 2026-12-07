@@ -49,25 +49,59 @@ function parseJsonLoose(raw) {
   throw new Error("Model did not return valid JSON.");
 }
 
+const GEMINI_FALLBACK_CHAIN = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+];
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = null) {
   if (provider === "gemini") {
     if (!apiKey) throw new Error("Gemini API key is required.");
     const parts = image ? [{ inline_data: { mime_type: image.mime, data: image.b64 } }, { text: prompt }] : [{ text: prompt }];
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || "gemini-3.1-flash-lite")}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
+    const primary = model || "gemini-2.5-flash";
+    const candidates = [primary, ...GEMINI_FALLBACK_CHAIN.filter((m) => m !== primary)].slice(0, 4);
+    let lastStatus = 503;
+
+    for (let i = 0; i < candidates.length; i++) {
+      const m = candidates[i];
+      if (i > 0) await sleep(700 * i);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: "application/json" } }),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        return parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
       }
-    );
-    if (!res.ok) {
-      if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error("Gemini API key or model rejected.");
-      if (res.status === 429) throw new Error("Gemini rate limit or quota exceeded (429).");
+      lastStatus = res.status;
+      if (res.status === 401 || res.status === 403) {
+        throw new Error("Gemini API key rejected. Please check your key in Add API Key.");
+      }
+      if (res.status === 400) {
+        const errBody = await res.text().catch(() => "");
+        if (/api_key_invalid|api key not valid/i.test(errBody)) {
+          throw new Error("Gemini API key is invalid. Please check your key in Add API Key.");
+        }
+        continue; // try next Flash model if model name itself was rejected
+      }
+      if (res.status === 429) {
+        if (i < candidates.length - 1) continue;
+        throw new Error("Gemini rate limit or quota exceeded (429). Wait a moment or switch provider.");
+      }
+      if (res.status === 503 || res.status === 500 || res.status === 502 || res.status === 504 || res.status === 404) {
+        continue; // failover to next Flash model on high demand / transient 5xx
+      }
       throw new Error(`Gemini error (HTTP ${res.status}).`);
     }
-    const data = await res.json();
-    return parseJsonLoose(data?.candidates?.[0]?.content?.parts?.[0]?.text || "");
+    throw new Error(`Gemini servers are temporarily overloaded (HTTP ${lastStatus}). Please try again in a few seconds or switch to Groq/OpenAI.`);
   }
 
   if (image) throw new Error("Image OCR is supported on Gemini only. Switch provider to Gemini or paste claim text.");
@@ -220,9 +254,7 @@ export default async (req) => {
       );
       const lang = plan?.lang || "en";
       const claims = (plan?.claims || [{ claim: text, subclaims: [text], queries_en: [text], queries_orig: [] }]).slice(0, 3);
-      const results = [];
-
-      for (const c of claims) {
+      const results = await Promise.all(claims.map(async (c) => {
         const pool = [];
         const qsEn = (opts.en !== false || lang === "en") ? (c.queries_en || [c.claim]).slice(0, 2) : [];
         const qsOrig = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 2) : [];
@@ -258,12 +290,12 @@ export default async (req) => {
         const conf = sr.length ? Math.min(...sr.map((s) => s.confidence)) : 0;
         const cited = [...new Set(sr.flatMap((s) => Object.keys(s.stances || {}).map(Number)))].filter((i) => ev[i]);
         const evStrength = ev.length ? (cited.length ? Math.min(0.99, 0.5 + 0.45 * (cited.reduce((a, i) => a + ev[i].credibility, 0) / cited.length)) : 0.35) : 0;
-        results.push({
+        return {
           claim: c.claim, lang, label: agg, confidence: conf,
           explanation: ver?.explanation || "", share_text: ver?.share_text || "",
           subclaims: sr, evidence: ev, evidence_strength: Math.round(evStrength * 1000) / 1000,
-        });
-      }
+        };
+      }));
       return jsonResp(200, { results });
     }
     return jsonResp(404, { error: "Unknown endpoint" });
