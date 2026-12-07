@@ -349,7 +349,9 @@ with st.sidebar:
     use_abstention = st.toggle("Abstention guard", False,
                                disabled=not use_calibration,
                                help="Withhold verdict as 'Not enough info' if calibrated confidence < dev threshold (requires Platt calibration).")
-    sources = st.selectbox("Evidence sources", ["both", "wiki", "web"])
+    _SOURCE_LABELS = {"both": "Both", "wiki": "Wikipedia", "web": "Web"}
+    sources = st.selectbox("Evidence sources", ["both", "wiki", "web"],
+                           format_func=lambda s: _SOURCE_LABELS.get(s, s.title()))
     max_claims = st.slider("Max claims to check", 1, 5, 3)
 
     st.markdown('<div class="label">MULTI-USER / BYOK</div>', unsafe_allow_html=True)

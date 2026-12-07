@@ -747,6 +747,9 @@ class FrontendTests(unittest.TestCase):
             self.assertFalse(toggles["Platt calibration"].value)
             self.assertFalse(toggles["Abstention guard"].value)
             self.assertTrue(toggles["Abstention guard"].disabled)
+            src_box = at.sidebar.selectbox[0]
+            self.assertEqual(src_box.value, "both")
+            self.assertIn("Both", src_box.options)
         finally:
             if old_demo is None:
                 os.environ.pop("TRUTHLENS_DEMO", None)
