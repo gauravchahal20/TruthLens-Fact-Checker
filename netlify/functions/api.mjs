@@ -149,17 +149,21 @@ async function callLLM({ provider, apiKey, baseUrl, model }, prompt, image = nul
   return parseJsonLoose(data?.choices?.[0]?.message?.content || "");
 }
 
+const WIKI_HEADERS = { "User-Agent": "TruthLens/1.0 (https://truthlens-verify.netlify.app)" };
+
 async function searchWikipedia(query, lang) {
   const code = (lang || "en").slice(0, 2).toLowerCase();
   const api = `https://${code}.wikipedia.org/w/api.php`;
   try {
     const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`, {
+      headers: WIKI_HEADERS,
       signal: AbortSignal.timeout(3500),
     });
     if (!sRes.ok) return [];
     const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
     const eRes = await fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=1800&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
+      headers: WIKI_HEADERS,
       signal: AbortSignal.timeout(3500),
     });
     if (!eRes.ok) return [];
