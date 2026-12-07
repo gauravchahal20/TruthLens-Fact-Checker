@@ -289,7 +289,7 @@
     showMsg("1/3 Analyzing claim and language…");
     const planPrompt = `Analyze this text for fact-checking. Detect language code ("en", "hi", "pa", etc.). ` +
       `Split into up to 3 atomic checkable claims while strictly preserving negations (never/not). ` +
-      `For queries_en and queries_orig, write up to 4 short encyclopedic search queries — ONE per key person, invention, event, or timeframe in the claim (never search the whole sentence as one query). ` +
+      `For queries_en and queries_orig, write up to 4 short exact Wikipedia-style entity queries (e.g. "Samurai", "Fax", "Abraham Lincoln") — ONE per key person, invention, event, or timeframe in the claim (never combine entities or search the whole sentence). ` +
       `Return JSON only: {"lang":"en","claims":[{"claim":"...","subclaims":["..."],"queries_en":["..."],"queries_orig":["..."]}]}\n\nText: ${text}`;
     let plan = await callBrowserLLM(cfg, planPrompt);
     if (Array.isArray(plan)) plan = plan[0];
