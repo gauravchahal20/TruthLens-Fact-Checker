@@ -30,5 +30,5 @@ desktop.ini
 .vscode/
 *.swp
 .netlify/
-
 deploy-*.zip
+AGENTS.md

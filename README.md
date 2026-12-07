@@ -1,140 +1,168 @@
-# TruthLens: multilingual fact-checking with calibrated, cost-aware verification
+# TruthLens — Multilingual Fact-Checking AI Using RAG
 
-100% free stack: **Gemini free tier** (reasoning) + **Wikipedia + DuckDuckGo** (evidence) + **local embeddings** (reranking) + **Streamlit** (UI).
+[![Live App](https://img.shields.io/badge/Live%20Web%20App-truthlens--verify.netlify.app-f0876e?style=flat-square)](https://truthlens-verify.netlify.app/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square)](requirements.txt)
 
-## What is different from a plain "retrieve and ask an LLM" fact-checker
+**TruthLens** is a multilingual Retrieval-Augmented Generation (RAG) fact-checking platform supporting **English**, **Hindi (`हिन्दी`)**, and **Punjabi (`ਪੰਜਾਬੀ`)**. It verifies claims, news snippets, WhatsApp forwards, and uploaded screenshots against live encyclopedic and web evidence, with source credibility weighting, atomic claim decomposition, grounding guards, calibrated confidence scoring, and multi-provider BYOK (Bring Your Own Key) support.
 
-| # | Idea | Where | Why it matters |
-|---|---|---|---|
-| 1 | **Claim decomposition**: a claim becomes atomic sub-claims, each verified separately and rolled up by an explicit rule (any refuted -> refuted, all supported -> supported, else not enough info) | `verify.aggregate` | Compound claims ("X was built in 1631 in Agra") are where single-shot LLM judges fail |
-| 2 | **Uncertainty-triggered debate**: a supporter and a refuter argue from the evidence, then a judge decides. Only runs when confidence is low or evidence conflicts | `verify.needs_debate`, `advocate` | Spends the scarce free-tier calls only where they can change the answer; the evaluation reports accuracy *per API call* |
-| 3 | **Cross-lingual retrieval**: Hindi/Punjabi claims are searched in the original language *and* English | `retrieve.Retriever.search` | Indian-language evidence is thin; English evidence rescues it |
-| 4 | **Credibility-weighted reranking** (.gov.in, WHO, Reuters, fact-checkers rank above random blogs) | `retrieve.rerank`, `config.CREDIBILITY` | Measurable with `no_credibility` ablation |
-| 5 | **Grounding guard**: a SUPPORTED/REFUTED verdict that cites no matching evidence is downgraded to NOT_ENOUGH_INFO | `verify.parse_verification` | Cuts hallucinated verdicts |
-| 6 | **Calibration + abstention**: Platt scaling of model confidence, plus a threshold chosen to hit a target selective accuracy (risk-coverage curve, ECE) | `metrics.py`, `evaluate.py --fit-calibration` | The system knows when to say "I am not sure" |
-| 7 | **Evidence graph** (claim -> sub-claims <- evidence, edges coloured by stance) | `graph.py`, app | Explanations a human can audit |
-| 8 | **Multimodal input** (meme or screenshot -> claim) and **forward-ready correction text** in the claim's language | `Pipeline.extract_from_image`, `share_text` | Matches how misinformation actually spreads (WhatsApp) |
-| 9 | **Reproducible, resumable experiments**: all Gemini calls and retrievals are cached in SQLite | `cache.py` | Ablations are free to re-run; the free quota is never wasted |
+---
 
-> **Positioning (be honest in your report):** claim decomposition, multi-agent debate and calibration each exist in the literature. The contribution here is the *combination*, the *uncertainty-triggered, cost-aware* use of debate, and the *systematic evaluation on Hindi/Punjabi claims under a free-tier budget*. Say that, cite related work (FEVER, AVeriTeC, SciFact, "Self-RAG", multi-agent debate papers) and do not claim more.
+## Live Deployments
 
-## Research questions (each has a ready-made ablation)
+- **Production Web App & Serverless API:** [https://truthlens-verify.netlify.app/](https://truthlens-verify.netlify.app/)
+- **Interactive Streamlit Research UI:** [https://truthlens-factchecker.streamlit.app/](https://truthlens-factchecker.streamlit.app/)
 
-- **RQ1** Does credibility-weighted reranking improve accuracy? -> `full` vs `no_credibility`
-- **RQ2** Does cross-lingual retrieval help Hindi/Punjabi claims? -> `full` vs `monolingual` (look at the `lang` column in `results/*.csv`)
-- **RQ3** Is uncertainty-triggered debate worth its extra API calls? -> `full` vs `no_debate` (accuracy, avg calls, debate rate)
-- **RQ4** Does calibration + abstention give reliable selective accuracy? -> `ece_raw` vs `ece_cal`, `results/risk_coverage_full.csv`
-- Also: decomposition (`no_decompose`), grounding guard (`no_grounding_guard`), Wikipedia vs web (`wiki_only`, `web_only`), embeddings vs lexical (`lexical_only`).
+---
 
-## Setup
+## Key Capabilities
 
-```bash
-python -m venv .venv
-# Windows: .venv\Scripts\activate      Mac/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-cp .env.example .env        # then paste your free key from https://aistudio.google.com/apikey
-```
+| Feature | Module | Description |
+|---|---|---|
+| **Atomic Claim Decomposition** | `truthlens/pipeline.py` | Splits multi-part claims or WhatsApp forwards into atomic sub-claims while preserving negation polarity, then aggregates verdicts explicitly (`REFUTED` overrides, else all `SUPPORTED`, else `NOT_ENOUGH_INFO`). |
+| **Cross-Lingual Retrieval** | `truthlens/retrieve.py` | Searches Wikipedia and web sources in both the claim's native script and English, rescuing sparse regional-language coverage. |
+| **Credibility-Weighted Reranking** | `truthlens/config.py`, `truthlens/retrieve.py` | Ranks official/authoritative domains (`.gov.in`, `who.int`, `nih.gov`, `reuters.com`, `apnews.com`, `altnews.in`, `boomlive.in`, `wikipedia.org`) above unverified sources using multilingual embeddings (with automatic lexical fallback). |
+| **Grounding Guard** | `truthlens/verify.py` | Blocks unsupported hallucinations by downgrading verdicts that fail to cite valid retrieved evidence indices to `NOT_ENOUGH_INFO`. |
+| **Uncertainty-Triggered Debate** | `truthlens/verify.py` | Runs a supporter vs. refuter advocate review only when initial confidence is uncertain or evidence conflicts, optimizing API cost. |
+| **Platt Calibration & Abstention** | `truthlens/metrics.py` | Fits temperature/Platt scaling on a dev split (`results/calibration.json`) and supports selective abstention via risk-coverage thresholding. |
+| **Multi-Provider BYOK (15+ Providers)** | `truthlens/llm.py`, `public/app.js`, `netlify/functions/api.mjs` | Supports **Gemini**, **OpenAI**, **Anthropic (Claude)**, **Groq**, **Cerebras**, **DeepSeek**, **Mistral**, **OpenRouter**, **Together AI**, **xAI (Grok)**, **Hugging Face**, **NVIDIA NIM**, **Fireworks AI**, **Perplexity**, and **Custom (Ollama / vLLM)** with session-scoped keys and per-key rate limiting. |
+| **Multimodal OCR & Forwardable Replies** | `truthlens/pipeline.py`, `frontend/app.py` | Extracts factual claims from uploaded meme/screenshot images via Gemini Vision and produces concise forward-ready corrections in the user's language. |
+| **Concurrent WAL Disk Cache** | `truthlens/cache.py` | Thread-safe SQLite WAL cache ensures deterministic reproducible evaluations and safe multi-user concurrency. |
 
-If `sentence-transformers` is too heavy to install, remove it from `requirements.txt`; TruthLens falls back to lexical similarity automatically (use the `lexical_only` variant to compare).
+---
 
-## Run
+## Architecture
 
-```bash
-python -m unittest discover -s tests -v          # offline test suite (no key, no network)
-streamlit run frontend/app.py                     # the frosted-glass web app
-python -m truthlens "The Earth orbits the Sun."  # CLI fact-check (prints verdict, confidence, share text)
-python evaluate.py data/mini_multilingual.csv     # quick sanity run (34 claims: English, Hindi, Punjabi)
-```
-
-### Command-Line Interface (CLI)
-
-Verify any claim directly from your terminal:
-```bash
-python -m truthlens "Paris is the capital of France."
-```
-
-Example CLI output:
 ```text
-Claim: Paris is the capital of France.
-Verdict: SUPPORTED
-Confidence (Calibrated): 91.2%
-Raw Confidence: 95.0%
-
-Forward-ready text:
-Paris is the official capital of France according to official government and encyclopedic records.
+User Input (Text / Image / Forward)
+        │
+        ▼
+  1. Plan & Decompose   ──► Language detection + atomic sub-claims + EN/native queries
+        │
+        ▼
+  2. Cross-Lingual RAG  ──► Wikipedia + Web search ──► Credibility + semantic reranking
+        │
+        ▼
+  3. Grounded Verify    ──► Per-sub-claim citations + Grounding Guard
+        │
+        ├──► (Low confidence / conflict) ──► Supporter vs. Refuter Debate ──► Judge
+        │
+        ▼
+  4. Calibrate & Output ──► Verdict + Confidence + Evidence Grounding + Shareable Correction
 ```
-When an uncalibrated fallback model answers, the CLI indicates `(Uncalibrated)` and prints the provider and model name.
 
-## The proper experiment (what goes in the report)
+---
+
+## Quickstart
+
+### 1. Clone & Install
 
 ```bash
-# 1. Build a real evaluation set (FEVER dev from https://fever.ai/dataset/fever.html), plus add your own Hindi/Punjabi claims
+git clone https://github.com/gauravchahal20/TruthLens-Fact-Checker.git
+cd TruthLens-Fact-Checker
+
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+cp .env.example .env
+```
+
+*(Optional: If you omit `sentence-transformers` for lightweight serverless deploys, TruthLens automatically falls back to multilingual lexical similarity.)*
+
+### 2. Run Locally
+
+```bash
+# Offline test suite (52 unit, UI & SEO tests — no network or API key required)
+python -m unittest discover -s tests -v
+
+# Zero-Streamlit production web app + Python REST API (http://localhost:8000)
+python server.py
+
+# Streamlit dashboard (http://localhost:8501)
+streamlit run frontend/app.py
+
+# CLI fact-check
+python -m truthlens "The Great Wall of China is visible from space with the naked eye."
+```
+
+### 3. Deploy to Netlify (Production Web App + Serverless API)
+
+This repository includes [netlify.toml](netlify.toml), static SEO assets in [public/](public/), and a zero-dependency Node serverless API in [netlify/functions/api.mjs](netlify/functions/api.mjs) serving `/api/verify`, `/api/ocr`, and `/api/health`.
+
+```bash
+npx netlify deploy --prod
+```
+
+---
+
+## Evaluation & Research Benchmarks
+
+Deterministic split evaluation & ablation runner (`evaluate.py`):
+
+```bash
+# 1. Convert FEVER benchmark data (plus multilingual claims)
 python scripts/convert_fever.py data/labelled_dev.jsonl data/eval.csv --per-label 40
 
-# 2. Fit calibration + abstention on the DEV half only
+# 2. Fit Platt calibration on the dev split only
 python evaluate.py data/eval.csv --split dev --fit-calibration --target-acc 0.9
 
-# 3. Report on the held-out TEST half, with all ablations
+# 3. Run full evaluation & ablation suite on the held-out test split
 python evaluate.py data/eval.csv --split test --suite
 ```
 
-Results land in `results/summary.md` (one row per variant), `results/<variant>.csv` (per claim) and `results/risk_coverage_full.csv`.
-The dev/test split is deterministic (hash of the claim text), so there is no leakage between calibration and reporting.
+Experimental tables, calibration parameters, error analysis, and plots are saved in [`results/summary.md`](results/summary.md), [`results/figures/`](results/figures/), [`docs/REPORT.md`](docs/REPORT.md), and [`docs/TruthLens_Project_Report.pdf`](docs/TruthLens_Project_Report.pdf).
 
-**Free-tier budget:** about 10 requests/minute, so roughly 2-5 Gemini calls per claim means 100 claims take 30-60 minutes per variant. The first run is slow; everything is cached, so the same claims under another variant reuse retrieval, and an interrupted run resumes. If you hit the daily quota the runner stops cleanly: run the same command again later. Use `--limit 30` while developing.
+---
 
-## Project layout
+## Repository Structure
 
-```
+```text
 TruthLens-Fact-Checker/
-├── data/                   Evaluation and benchmark datasets (eval.csv, my_claims.csv, labelled_dev.jsonl)
-├── docs/                   Project documentation & research reports
-│   ├── TruthLens_Project_Report.pdf  Complete print-ready PDF report (with UI & eval figures)
-│   ├── FULL_PROJECT_REPORT.md        Complete beginner-friendly step-by-step project report
-│   ├── REPORT.md           Empirical research report & experimental findings
-│   ├── VIVA_QA.md          Viva examination preparation (26 defensible Q&As)
-│   └── PRESENTATION_OUTLINE.md  10-12 slide defense presentation outline
-├── frontend/               Streamlit web application, UI styling, and assets
-│   ├── app.py              Main Streamlit web app (frosted-glass theme)
-│   ├── theme.py            Frosted-glass styling, brand components, and dynamic clock
-│   └── assets/             Brand logo (SVG) and browser favicon (PNG)
-├── results/                Experimental logs, Platt calibration parameters, summary table, figures
-├── scripts/                Data processing & conversion tools (convert_fever.py)
-├── tests/                  Offline test suite (test_offline.py)
-├── truthlens/              Core Python package (pipeline, models, llm, retrieve, verify, metrics, graph)
-├── evaluate.py             Evaluation runner & ablation benchmark suite
-├── README.md               Project overview & quickstart guide
-├── AGENTS.md               Agent instructions & specification
-└── requirements.txt        Minimal Python dependencies
+├── truthlens/                 Core Python RAG verification package
+│   ├── pipeline.py            End-to-end orchestration (plan, retrieve, verify, debate, calibrate)
+│   ├── llm.py                 Gemini, Anthropic & OpenAI-compatible client with per-key rate limiter
+│   ├── retrieve.py            Cross-lingual Wikipedia & DuckDuckGo search + credibility reranking
+│   ├── verify.py              Sub-claim grounding guard, debate orchestration & label aggregation
+│   ├── metrics.py             Platt scaling, ECE, AUROC, Brier score & risk-coverage evaluation
+│   ├── cache.py               Thread-safe WAL-mode SQLite disk cache
+│   ├── graph.py               Graphviz evidence graph builder
+│   └── config.py              Central configuration & credibility priors
+├── public/                    Production zero-Streamlit SEO web app (Netlify / static CDN)
+│   ├── index.html             Semantic HTML5, Schema.org JSON-LD, OpenGraph & BYOK UI
+│   ├── app.js                 Multi-provider client & serverless API integration
+│   ├── styles.css             Frosted-glass responsive design
+│   ├── robots.txt             Crawler directives
+│   └── sitemap.xml            XML sitemap
+├── netlify/functions/         Serverless API routes (/api/verify, /api/ocr, /api/health)
+├── frontend/                  Streamlit interactive dashboard & visual evidence graph
+├── data/                      Evaluation datasets (FEVER subset + English/Hindi/Punjabi claims)
+├── results/                   Calibration params, summary metrics, error analysis & plots
+├── docs/                      Research reports, viva Q&A, slides & compiled PDF report
+├── scripts/                   Dataset preparation scripts (convert_fever.py)
+├── tests/                     Automated offline test suite (52 tests)
+├── server.py                  Standalone multi-threaded HTTP + JSON API server
+├── evaluate.py                Benchmark & ablation suite runner
+├── netlify.toml               Netlify build, functions & security headers config
+├── requirements.txt           Python dependencies
+└── LICENSE                    MIT License
 ```
 
-## Settings (`.env` or environment)
+---
 
-`GEMINI_MODEL` (default `gemini-3.1-flash-lite`; set to any Flash model your key can use in AI Studio), `GEMINI_MIN_GAP` (seconds between calls, default 6.5), `TRUTHLENS_CACHE`, `EMBED_MODEL`.
+## Environment Variables
 
-### Optional Fallback & Multi-User Web Deployment (BYOK)
+| Variable | Default | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | — | Gemini API key for CLI / `evaluate.py` / optional local server fallback |
+| `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Default Gemini Flash model |
+| `GEMINI_MIN_GAP` | `6.5` | Minimum per-key seconds between Gemini calls |
+| `TRUTHLENS_PUBLIC_BYOK` | `0` | Set to `1` in Streamlit web deploys to strictly require visitor BYOK keys |
+| `LLM_FALLBACK` | `0` | Set to `1` with `OPENAI_BASE_URL` & `OPENAI_MODEL` for automatic quota failover |
 
-In the Streamlit web app ([`frontend/app.py`](frontend/app.py)), visitors can bring **their own API key** from **15+ LLM providers** right in the top bar:
-- **Gemini** (Google AI Studio — text claims + image OCR)
-- **OpenAI**, **Anthropic (Claude)**
-- **Groq**, **Cerebras**, **DeepSeek**, **Mistral**, **OpenRouter**, **Together AI**, **xAI (Grok)**, **Hugging Face**, **NVIDIA NIM**, **Fireworks AI**, **Perplexity**
-- **Custom OpenAI-compatible** (Ollama, LM Studio, vLLM, LocalAI, etc.)
+---
 
-Keys stay strictly inside each visitor's browser session (`st.session_state`), with per-API-key rate limiting, thread-safe WAL SQLite caching, and shared read-only embedding weights so one server handles many independent users safely. For public hosting (e.g. Streamlit Community Cloud with entrypoint `frontend/app.py`), leave `.env` unset or set `TRUTHLENS_PUBLIC_BYOK=1` to require every user to supply their own key.
+## Author & License
 
-When `LLM_FALLBACK=1` is set in `.env`, if Gemini raises `QuotaExhausted`, TruthLens retries the call once with an OpenAI-compatible provider (e.g. Groq, Cerebras, OpenRouter, Ollama) and keeps using it for the rest of the session:
-- `LLM_FALLBACK`: Set to `1` to enable fallback.
-- `OPENAI_BASE_URL`: Base URL (e.g. `https://api.groq.com/openai/v1`, `https://openrouter.ai/api/v1`, `http://localhost:11434/v1`).
-- `OPENAI_API_KEY`: API key for the provider (optional for local Ollama).
-- `OPENAI_MODEL`: Model name to query (e.g. `llama-3.1-8b-instant`, `gpt-4o-mini`).
-
-*Evaluation Isolation:* `evaluate.py` disables fallback by default so experiment results remain strictly on a single model. Pass `--allow-fallback` to permit fallback during evaluations (prints a warning if fallback was used).
-*Multimodal Note:* Image input (`extract_from_image`) remains Gemini-only and displays a clear error if the Gemini quota is exhausted.
-
-## Limitations (put these in the report)
-
-- Web snippets are short; retrieval quality caps accuracy.
-- Gemini's confidence is self-reported; calibration improves it but does not make it exact, and small dev sets give noisy thresholds.
-- The mini dataset is a smoke test written by hand. Use FEVER/AVeriTeC for headline numbers and add your own Hindi/Punjabi set.
-- FEVER is Wikipedia-based, so Wikipedia retrieval is advantaged on it; report this.
-- An LLM judge can be wrong or biased; this tool assists a human fact-checker, it does not replace one.
+Built by **Gaurav Chahal** · Licensed under the [MIT License](LICENSE).
