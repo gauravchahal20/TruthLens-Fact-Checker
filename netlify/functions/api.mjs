@@ -162,25 +162,48 @@ async function callLLM(cfg, prompt, image = null) {
 
 const WIKI_HEADERS = { "User-Agent": "TruthLens/1.0 (https://truthlens-verify.netlify.app)" };
 
-async function searchWikipedia(query, lang) {
+function extractRelevantBody(fullText, focusText, maxLen = 2800) {
+  const cleanLead = fullText.slice(0, 1100).replace(/\s+/g, " ").trim();
+  if (fullText.length <= 1200) return fullText.replace(/\s+/g, " ").trim().slice(0, maxLen);
+  const rest = fullText.slice(1100);
+  const sections = rest.split(/\n(?===[^=])/).filter((s) => s.trim().length > 40);
+  const chunks = sections.length >= 2 ? sections : rest.split(/\n{2,}/).filter((s) => s.trim().length > 40);
+  const scored = chunks.map((chunk) => {
+    const body = chunk.replace(/\s+/g, " ").trim();
+    const sim = lexicalSimilarity(focusText, body);
+    const histBoost = /\b(history|origin|invent|patent|abolish|dissolv|1[5-9]\d{2}|visible|space|moon)\b/i.test(body) ? 0.08 : 0;
+    return { body, score: sim + histBoost };
+  });
+  scored.sort((a, b) => b.score - a.score);
+  let out = cleanLead;
+  for (const s of scored.slice(0, 2)) {
+    if (out.length >= maxLen) break;
+    out += " ... " + s.body.slice(0, Math.max(300, maxLen - out.length - 5));
+  }
+  return out.slice(0, maxLen);
+}
+
+async function searchWikipedia(query, lang, focusText = "") {
   const code = (lang || "en").slice(0, 2).toLowerCase();
   const api = `https://${code}.wikipedia.org/w/api.php`;
   try {
-    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json`, {
+    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json`, {
       headers: WIKI_HEADERS,
       signal: AbortSignal.timeout(3000),
     });
     if (!sRes.ok) return [];
-    const titles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
+    const rawTitles = ((await sRes.json())?.query?.search || []).map((x) => x.title);
+    const nonDisambig = rawTitles.filter((t) => !/\(disambiguation\)$/i.test(t));
+    const titles = (nonDisambig.length ? nonDisambig : rawTitles).slice(0, 3);
     if (!titles.length) return [];
     const [eRes, topRes] = await Promise.all([
       fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json`, {
         headers: WIKI_HEADERS,
         signal: AbortSignal.timeout(3000),
       }),
-      fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=4000&titles=${encodeURIComponent(titles[0])}&redirects=1&format=json`, {
+      fetch(`${api}?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(titles[0])}&redirects=1&format=json`, {
         headers: WIKI_HEADERS,
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(3500),
       }).catch(() => null),
     ]);
     if (!eRes.ok) return [];
@@ -198,7 +221,7 @@ async function searchWikipedia(query, lang) {
     return pages.filter((p) => p.extract).map((p, idx) => ({
       title: p.title,
       url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
-      text: p.extract.replace(/\s+/g, " ").trim().slice(0, idx === 0 ? 3200 : 1800),
+      text: idx === 0 ? extractRelevantBody(p.extract, focusText || query, 2800) : p.extract.replace(/\s+/g, " ").trim().slice(0, 1600),
       source: "wikipedia",
       credibility: 0.8,
       rankBonus: 0.35 / (idx + 1),
@@ -338,8 +361,8 @@ export default async (req) => {
       const qsOrig = lang !== "en" ? (body.queries_orig || [claim]).slice(0, 3) : [];
       const fetches = [];
       if (srcMode === "both" || srcMode === "wiki") {
-        for (const q of qsEn) fetches.push(searchWikipedia(q, "en"));
-        for (const q of qsOrig) fetches.push(searchWikipedia(q, lang));
+        for (const q of qsEn) fetches.push(searchWikipedia(q, "en", claim));
+        for (const q of qsOrig) fetches.push(searchWikipedia(q, lang, claim));
       }
       if (srcMode === "both" || srcMode === "web") {
         for (const q of [...qsOrig, ...qsEn].slice(0, 3)) fetches.push(searchDuckDuckGo(q));
@@ -378,8 +401,8 @@ export default async (req) => {
         const qsOrig = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 3) : [];
         const fetches = [];
         if (srcMode === "both" || srcMode === "wiki") {
-          for (const q of qsEn) fetches.push(searchWikipedia(q, "en"));
-          for (const q of qsOrig) fetches.push(searchWikipedia(q, lang));
+          for (const q of qsEn) fetches.push(searchWikipedia(q, "en", c.claim));
+          for (const q of qsOrig) fetches.push(searchWikipedia(q, lang, c.claim));
         }
         if (srcMode === "both" || srcMode === "web") {
           for (const q of [...qsOrig, ...qsEn].slice(0, 3)) fetches.push(searchDuckDuckGo(q));

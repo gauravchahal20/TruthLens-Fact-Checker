@@ -196,17 +196,45 @@
     return parseJsonLoose(data?.choices?.[0]?.message?.content || "");
   }
 
-  async function searchWikipedia(query, lang) {
+  function extractRelevantBody(fullText, focusText, maxLen = 2800) {
+    const cleanLead = fullText.slice(0, 1100).replace(/\s+/g, " ").trim();
+    if (fullText.length <= 1200) return fullText.replace(/\s+/g, " ").trim().slice(0, maxLen);
+    const tok = (s) => new Set((String(s || "").toLowerCase().match(/\p{L}+|\p{N}+/gu) || []));
+    const ta = tok(focusText);
+    const rest = fullText.slice(1100);
+    const sections = rest.split(/\n(?===[^=])/).filter((s) => s.trim().length > 40);
+    const chunks = sections.length >= 2 ? sections : rest.split(/\n{2,}/).filter((s) => s.trim().length > 40);
+    const scored = chunks.map((chunk) => {
+      const body = chunk.replace(/\s+/g, " ").trim();
+      const tb = tok(body);
+      let ov = 0;
+      for (const t of ta) if (tb.has(t)) ov++;
+      const sim = (ta.size && tb.size) ? ov / Math.sqrt(ta.size * tb.size) : 0;
+      const histBoost = /\b(history|origin|invent|patent|abolish|dissolv|1[5-9]\d{2}|visible|space|moon)\b/i.test(body) ? 0.08 : 0;
+      return { body, score: sim + histBoost };
+    });
+    scored.sort((a, b) => b.score - a.score);
+    let out = cleanLead;
+    for (const s of scored.slice(0, 2)) {
+      if (out.length >= maxLen) break;
+      out += " ... " + s.body.slice(0, Math.max(300, maxLen - out.length - 5));
+    }
+    return out.slice(0, maxLen);
+  }
+
+  async function searchWikipedia(query, lang, focusText = "") {
     const code = (lang || "en").slice(0, 2).toLowerCase();
     const api = `https://${code}.wikipedia.org/w/api.php`;
-    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=3&format=json&origin=*`);
+    const sRes = await fetch(`${api}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=4&format=json&origin=*`);
     if (!sRes.ok) return [];
     const sJson = await sRes.json();
-    const titles = (sJson?.query?.search || []).map((x) => x.title);
+    const rawTitles = (sJson?.query?.search || []).map((x) => x.title);
+    const nonDisambig = rawTitles.filter((t) => !/\(disambiguation\)$/i.test(t));
+    const titles = (nonDisambig.length ? nonDisambig : rawTitles).slice(0, 3);
     if (!titles.length) return [];
     const [eRes, topRes] = await Promise.all([
       fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=2200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`),
-      fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=4000&titles=${encodeURIComponent(titles[0])}&redirects=1&format=json&origin=*`).catch(() => null),
+      fetch(`${api}?action=query&prop=extracts&explaintext=1&titles=${encodeURIComponent(titles[0])}&redirects=1&format=json&origin=*`).catch(() => null),
     ]);
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
@@ -223,7 +251,7 @@
     return pages.filter((p) => p.extract).map((p, idx) => ({
       title: p.title,
       url: `https://${code}.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/ /g, "_"))}`,
-      text: p.extract.replace(/\s+/g, " ").trim().slice(0, idx === 0 ? 3200 : 1800),
+      text: idx === 0 ? extractRelevantBody(p.extract, focusText || query, 2800) : p.extract.replace(/\s+/g, " ").trim().slice(0, 1600),
       source: "wikipedia",
       credibility: 0.8,
     }));
@@ -270,8 +298,8 @@
     const queries = [...(opts.en || lang === "en" ? (c.queries_en || [c.claim]).slice(0, 4) : [])];
     const origQueries = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 3) : [];
     const groups = await Promise.all([
-      ...queries.map((q) => searchWikipedia(q, "en")),
-      ...origQueries.map((q) => searchWikipedia(q, lang)),
+      ...queries.map((q) => searchWikipedia(q, "en", c.claim)),
+      ...origQueries.map((q) => searchWikipedia(q, lang, c.claim)),
     ]);
     const out = [];
     const seen = new Set();
