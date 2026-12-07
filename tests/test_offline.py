@@ -744,9 +744,9 @@ class FrontendTests(unittest.TestCase):
             at.run()
             self.assertEqual(len(at.exception), 0)
             toggles = {t.label: t for t in at.sidebar.toggle}
-            self.assertFalse(toggles["Platt calibration"].value)
-            self.assertFalse(toggles["Abstention guard"].value)
-            self.assertTrue(toggles["Abstention guard"].disabled)
+            self.assertFalse(toggles["Conservative confidence score"].value)
+            self.assertFalse(toggles["Say 'Not sure' when uncertain"].value)
+            self.assertTrue(toggles["Say 'Not sure' when uncertain"].disabled)
             src_box = at.sidebar.selectbox[0]
             self.assertEqual(src_box.value, "both")
             self.assertIn("Both", src_box.options)
@@ -820,15 +820,23 @@ class FrontendTests(unittest.TestCase):
             self.assertEqual(len(at.exception), 0)
             rendered = "\n".join(m.value for m in at.markdown)
             self.assertIn("API key not added", rendered)
+            # Key inputs remain hidden until user clicks Add API Key
+            self.assertEqual(len(at.text_input), 0)
 
-            # User adds a custom Groq key via top bar
+            add_btn = [b for b in at.button if b.label == "Add API Key"][0]
+            add_btn.click().run()
+            self.assertGreaterEqual(len(at.text_input), 1)
+
+            # User adds a custom Groq key inside the opened drawer
             at.selectbox[0].select("Groq").run()
             at.text_input[0].input("gsk_user_1234567890abcd").run()
             save_btn = [b for b in at.button if b.label == "Apply"][0]
             save_btn.click().run()
             rendered_after = "\n".join(m.value for m in at.markdown)
-            self.assertIn("API key active (Session BYOK)", rendered_after)
+            self.assertIn("API key active", rendered_after)
             self.assertIn("Groq", rendered_after)
+            # Drawer collapses automatically after applying
+            self.assertEqual(len(at.text_input), 0)
         finally:
             if old_pub is None:
                 os.environ.pop("TRUTHLENS_PUBLIC_BYOK", None)

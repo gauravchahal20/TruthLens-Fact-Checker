@@ -218,21 +218,21 @@ def api_status_bar(state, provider_label="", model_name="", masked_key=""):
         suffix = f" · key <code>{esc(masked_key)}</code>" if masked_key else " · local endpoint"
         return (
             f'<div class="api-bar byok">'
-            f'<span><b>✓ API key active (Session BYOK)</b> · {esc(provider_label)}'
-            f' (<code>{esc(model_name)}</code>){suffix} · Isolated rate limit &amp; cache ready</span>'
+            f'<span><b>✓ API key active</b> · {esc(provider_label)}'
+            f' (<code>{esc(model_name)}</code>){suffix}</span>'
             f'</div>'
         )
     if state == "host":
         return (
             f'<div class="api-bar host">'
-            f'<span><b>No personal API key added</b> — Using server fallback (<code>{esc(masked_key)}</code>). '
-            f'Add your own API key (Gemini, Groq, OpenAI, OpenRouter, or custom) below for isolated quota.</span>'
+            f'<span><b>Using server API key</b> (<code>{esc(masked_key)}</code>) — '
+            f'Click <b>Add API Key</b> to use your own provider key.</span>'
             f'</div>'
         )
     return (
         '<div class="api-bar missing">'
-        '<span><b>⚠ API key not added</b> — Enter your own API key below (Gemini, OpenAI, Claude, Groq, DeepSeek, Mistral, OpenRouter, or custom LLM) '
-        'to run live verification. Keys stay only in your browser session.</span>'
+        '<span><b>⚠ API key not added</b> — Click <b>Add API Key</b> to enter your own key '
+        '(Gemini, OpenAI, Claude, Groq, or any LLM) and start verifying.</span>'
         '</div>'
     )
 

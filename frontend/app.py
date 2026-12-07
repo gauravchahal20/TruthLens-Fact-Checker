@@ -339,24 +339,28 @@ with st.sidebar:
     st.markdown(theme.brand(), unsafe_allow_html=True)
     st.markdown('<div class="label">GENERAL</div>', unsafe_allow_html=True)
     page = st.radio("Navigation", PAGES, key="page", label_visibility="collapsed")
-    st.markdown('<div class="label">METHOD SWITCHES</div>', unsafe_allow_html=True)
-    use_debate = st.toggle("Uncertainty-triggered debate", True)
-    crosslingual = st.toggle("Cross-lingual retrieval", True)
-    use_cred = st.toggle("Credibility weighting", True)
-    decompose = st.toggle("Claim decomposition", True)
-    use_calibration = st.toggle("Platt calibration", False,
-                                help="Optional: rescales raw Gemini scores using dev accuracy (~67–69% when raw is 90–100%).")
-    use_abstention = st.toggle("Abstention guard", False,
-                               disabled=not use_calibration,
-                               help="Withhold verdict as 'Not enough info' if calibrated confidence < dev threshold (requires Platt calibration).")
+    st.markdown('<div class="label">CHECK OPTIONS</div>', unsafe_allow_html=True)
+    use_debate = st.toggle("Double-check uncertain claims", True,
+                           help="Runs a quick pro-vs-con review when sources conflict or confidence is low.")
+    crosslingual = st.toggle("Search English sources too", True,
+                             help="Helps verify Hindi, Punjabi, and non-English claims using English facts.")
+    use_cred = st.toggle("Prefer trusted sources", True,
+                         help="Ranks official sites (.gov, WHO, Reuters, Wikipedia) above random blogs.")
+    decompose = st.toggle("Break into smaller facts", True,
+                          help="Splits long posts or WhatsApp forwards into separate claims.")
     _SOURCE_LABELS = {"both": "Both", "wiki": "Wikipedia", "web": "Web"}
     sources = st.selectbox("Evidence sources", ["both", "wiki", "web"],
                            format_func=lambda s: _SOURCE_LABELS.get(s, s.title()))
-    max_claims = st.slider("Max claims to check", 1, 5, 3)
+    max_claims = st.slider("Max claims per check", 1, 5, 3)
 
-    st.markdown('<div class="label">MULTI-USER / BYOK</div>', unsafe_allow_html=True)
-    strict_byok = st.toggle("Require user API key", value=PUBLIC_BYOK_ENV, key="strict_byok",
-                            help="Public SaaS mode (10,000+ users): ignore server .env and require each visitor's own API key.")
+    with st.expander("Advanced settings"):
+        use_calibration = st.toggle("Conservative confidence score", False,
+                                    help="Applies statistical Platt calibration fitted on benchmark data.")
+        use_abstention = st.toggle("Say 'Not sure' when uncertain", False,
+                                   disabled=not use_calibration,
+                                   help="Withholds firm verdicts when the conservative score is below threshold.")
+        strict_byok = st.toggle("Require personal API key", value=PUBLIC_BYOK_ENV, key="strict_byok",
+                                help="Public multi-user mode: ignore any server key and require each user's own API key.")
     if DEMO:
         st.caption("Demo mode: showing a sample result, no API calls.")
 
@@ -395,25 +399,41 @@ else:
     active_model = ""
     key_state = "missing"
 
+def _toggle_api_drawer():
+    st.session_state["api_drawer_open"] = not st.session_state.get("api_drawer_open", False)
+
+
+drawer_open = bool(st.session_state.get("api_drawer_open", False))
+
 if key_state == "byok":
-    top_cols = st.columns([6.4, 1.3, 1.3], gap="small")
+    top_cols = st.columns([5.6, 1.3, 1.3, 1.3], gap="small")
     top_cols[0].markdown(
         theme.api_status_bar("byok", active_provider_name, active_model, _mask_key(active_key)),
         unsafe_allow_html=True,
     )
-    if top_cols[1].button("Test key", key="btn_test_top", use_container_width=True):
+    top_cols[1].button("Close" if drawer_open else "Change key", key="btn_toggle_drawer",
+                       on_click=_toggle_api_drawer, use_container_width=True)
+    if top_cols[2].button("Test key", key="btn_test_top", use_container_width=True):
         try:
             with st.spinner("Testing key…"):
                 _, ok_msg = _verify_live_key(active_backend, active_key, active_base_url, active_model)
             st.toast(ok_msg)
         except Exception as ex:
             _show_error(ex, "Key check failed")
-    top_cols[2].button("Clear key", key="btn_clear_top", on_click=_clear_byok, use_container_width=True)
+    top_cols[3].button("Clear key", key="btn_clear_top", on_click=_clear_byok, use_container_width=True)
 else:
-    st.markdown(
+    top_cols = st.columns([6.4, 1.6], gap="small")
+    top_cols[0].markdown(
         theme.api_status_bar(key_state, active_provider_name, active_model, _mask_key(host_env_key)),
         unsafe_allow_html=True,
     )
+    top_cols[1].button("Close" if drawer_open else "Add API Key",
+                       key="btn_toggle_drawer",
+                       type="secondary" if drawer_open else "primary",
+                       on_click=_toggle_api_drawer,
+                       use_container_width=True)
+
+if drawer_open:
     c1, c2, c3 = st.columns([1.8, 3.2, 1.4], gap="small")
     sel_name = c1.selectbox("Provider", list(PROVIDER_PRESETS.keys()), key="_ui_provider",
                             on_change=_on_provider_change, label_visibility="collapsed")
@@ -449,6 +469,7 @@ else:
             st.session_state["byok_key"] = cleaned_key
             st.session_state["byok_base_url"] = cleaned_url
             st.session_state["byok_model"] = cleaned_model
+            st.session_state["api_drawer_open"] = False
             st.session_state.pop("_user_pipe", None)
             st.rerun()
 
