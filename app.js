@@ -197,7 +197,7 @@
     const sJson = await sRes.json();
     const titles = (sJson?.query?.search || []).map((x) => x.title);
     if (!titles.length) return [];
-    const eRes = await fetch(`${api}?action=query&prop=extracts&explaintext=1&exchars=1600&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`);
+    const eRes = await fetch(`${api}?action=query&prop=extracts&exintro=1&explaintext=1&exchars=1200&exlimit=4&titles=${encodeURIComponent(titles.join("|"))}&redirects=1&format=json&origin=*`);
     if (!eRes.ok) return [];
     const pages = Object.values((await eRes.json())?.query?.pages || {});
     return pages.filter((p) => p.extract).map((p) => ({
@@ -247,19 +247,21 @@
         }
       } catch {}
     }
-    const queries = [...(opts.en || lang === "en" ? (c.queries_en || [c.claim]).slice(0, 2) : [])];
-    const origQueries = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 2) : [];
-    const evRaw = [];
-    for (const q of queries) evRaw.push(...await searchWikipedia(q, "en"));
-    for (const q of origQueries) evRaw.push(...await searchWikipedia(q, lang));
+    const queries = [...(opts.en || lang === "en" ? (c.queries_en || [c.claim]).slice(0, 4) : [])];
+    const origQueries = lang !== "en" ? (c.queries_orig || [c.claim]).slice(0, 3) : [];
+    const evRaw = (await Promise.all([
+      ...queries.map((q) => searchWikipedia(q, "en")),
+      ...origQueries.map((q) => searchWikipedia(q, lang)),
+    ])).flat();
     const seen = new Set();
-    return evRaw.filter((e) => !seen.has(e.url) && seen.add(e.url)).slice(0, 6);
+    return evRaw.filter((e) => !seen.has(e.url) && seen.add(e.url)).slice(0, 8);
   }
 
   async function verifyDirectBrowser(cfg, text, opts, hasSearchApi = false) {
     showMsg("1/3 Analyzing claim and language…");
     const planPrompt = `Analyze this text for fact-checking. Detect language code ("en", "hi", "pa", etc.). ` +
       `Split into up to 3 atomic checkable claims while strictly preserving negations (never/not). ` +
+      `For queries_en and queries_orig, write up to 4 short encyclopedic search queries — ONE per key person, invention, event, or timeframe in the claim (never search the whole sentence as one query). ` +
       `Return JSON only: {"lang":"en","claims":[{"claim":"...","subclaims":["..."],"queries_en":["..."],"queries_orig":["..."]}]}\n\nText: ${text}`;
     let plan = await callBrowserLLM(cfg, planPrompt);
     if (Array.isArray(plan)) plan = plan[0];
@@ -281,7 +283,7 @@
         `Claim: ${c.claim}\nSub-claims:\n${subs.map((s, i) => `${i}: ${s}`).join("\n")}\n\nEvidence:\n${evTxt}`;
       let ver = await callBrowserLLM(cfg, verPrompt);
       if (Array.isArray(ver)) ver = ver[0];
-      const sr = (ver?.subclaims || []).map((s, idx) => ({
+      let sr = (ver?.subclaims || []).map((s, idx) => ({
         text: subs[s.id ?? idx] || c.claim,
         label: ev.length && Object.keys(s.stances || {}).length ? (s.label || "NOT_ENOUGH_INFO") : "NOT_ENOUGH_INFO",
         confidence: Math.max(0, Math.min(0.99, Number(s.confidence ?? 0.5))),
@@ -291,7 +293,48 @@
       let aggLabel = "NOT_ENOUGH_INFO";
       if (sr.some((s) => s.label === "REFUTED")) aggLabel = "REFUTED";
       else if (sr.length && sr.every((s) => s.label === "SUPPORTED")) aggLabel = "SUPPORTED";
-      const conf = sr.length ? Math.min(...sr.map((s) => s.confidence)) : 0;
+      let conf = sr.length ? Math.min(...sr.map((s) => s.confidence)) : 0;
+
+      // Double-check uncertain claims via one targeted follow-up retrieval when enabled
+      if (opts.debate && (aggLabel === "NOT_ENOUGH_INFO" || conf < 0.75)) {
+        showMsg(`Double-checking uncertain claim ${ci + 1}/${claims.length}…`);
+        try {
+          const gap = await callBrowserLLM(
+            cfg,
+            `The current evidence for "${c.claim}" was inconclusive (${aggLabel}, ${Math.round(conf * 100)}%). ` +
+            `Suggest up to 2 specific encyclopedic Wikipedia search queries for missing dates, people, or facts. ` +
+            `Return JSON only: {"queries":["..."]}`
+          );
+          const extraQs = (gap?.queries || []).slice(0, 2);
+          if (extraQs.length) {
+            const extraEv = await retrieveEvidence(hasSearchApi, { claim: c.claim, queries_en: extraQs, queries_orig: [] }, "en", opts);
+            const known = new Set(ev.map((e) => e.url));
+            extraEv.forEach((e) => { if (!known.has(e.url)) { known.add(e.url); ev.push(e); } });
+            if (ev.length) {
+              const evTxt2 = ev.slice(0, 8).map((e, i) => `[${i}] (${e.source}) ${e.title}: ${e.text}`).join("\n\n");
+              const ver2 = await callBrowserLLM(
+                cfg,
+                verPrompt.replace(/Evidence:\n[\s\S]*$/, `Evidence:\n${evTxt2}`)
+              );
+              const v2 = Array.isArray(ver2) ? ver2[0] : ver2;
+              if (v2?.subclaims?.length) {
+                ver = v2;
+                sr = v2.subclaims.map((s, idx) => ({
+                  text: subs[s.id ?? idx] || c.claim,
+                  label: ev.length && Object.keys(s.stances || {}).length ? (s.label || "NOT_ENOUGH_INFO") : "NOT_ENOUGH_INFO",
+                  confidence: Math.max(0, Math.min(0.99, Number(s.confidence ?? 0.5))),
+                  reason: s.reason || "",
+                  stances: s.stances || {},
+                }));
+                aggLabel = "NOT_ENOUGH_INFO";
+                if (sr.some((s) => s.label === "REFUTED")) aggLabel = "REFUTED";
+                else if (sr.length && sr.every((s) => s.label === "SUPPORTED")) aggLabel = "SUPPORTED";
+                conf = sr.length ? Math.min(...sr.map((s) => s.confidence)) : 0;
+              }
+            }
+          }
+        } catch {}
+      }
       const citedCount = new Set(sr.flatMap((s) => Object.keys(s.stances || {}))).size;
       const evStrength = ev.length ? (citedCount ? Math.min(0.95, 0.55 + 0.15 * Math.min(2, citedCount)) : 0.35) : 0.0;
       out.push({
@@ -364,6 +407,14 @@
       debate: $("optDebate").checked,
       sources: $("optSources").value,
     };
+    const cacheKey = `tl_res_${cfg.backend}_${cfg.model}_${JSON.stringify(opts)}_${text.toLowerCase()}`;
+    try {
+      const cached = sessionStorage.getItem(cacheKey);
+      if (cached) {
+        showMsg("");
+        return renderResults(JSON.parse(cached));
+      }
+    } catch {}
     $("btnCheck").disabled = true;
     showMsg("Checking sources and verifying claim…");
     $("resultsArea").innerHTML = "";
@@ -376,6 +427,7 @@
       const results = (hasBackend && cfg.backend === "anthropic")
         ? await verifyViaBackend(".", cfg, text, opts)
         : await verifyDirectBrowser(cfg, text, opts, hasBackend);
+      try { sessionStorage.setItem(cacheKey, JSON.stringify(results)); } catch {}
       showMsg("");
       renderResults(results);
     } catch (err) {
