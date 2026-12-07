@@ -86,11 +86,10 @@
     const key = ($("apiKeyInput").value || "").trim();
     const model = ($("modelInput").value || p.model).trim();
     const url = ($("baseUrlInput").value || p.url).trim();
-    const backendUrl = ($("backendUrlInput").value || "").trim().replace(/\/+$/, "");
     if (/\s/.test(key)) return showMsg("API key cannot contain spaces.", true);
     if (!key && !p.optional) return showMsg(`Please paste your ${name} API key first.`, true);
     if (p.backend === "openai" && (!url || !model)) return showMsg("Please enter both Base URL and Model name.", true);
-    saveSession({ provider: name, backend: p.backend, key, model, url, backendUrl });
+    saveSession({ provider: name, backend: p.backend, key, model, url });
     $("apiDrawer").classList.add("hidden");
     showMsg("");
     renderTopBar();
@@ -320,8 +319,8 @@
     showMsg("Checking sources and verifying claim…");
     $("resultsArea").innerHTML = "";
     try {
-      let baseUrl = cfg.backendUrl;
-      if (!baseUrl && window.location.protocol.startsWith("http")) {
+      let baseUrl = "";
+      if (window.location.protocol.startsWith("http")) {
         const probe = await fetch("./api/health").catch(() => null);
         if (probe && probe.ok) baseUrl = ".";
       }

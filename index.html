@@ -129,12 +129,6 @@
           <input id="baseUrlInput" type="text" placeholder="https://api.openai.com/v1">
         </div>
       </div>
-      <details style="margin-top:0.65rem;">
-        <summary style="cursor:pointer;font-size:0.82rem;color:var(--muted);">Optional: Custom Python Backend URL (for DuckDuckGo + Anthropic CORS)</summary>
-        <div style="margin-top:0.45rem;">
-          <input id="backendUrlInput" type="text" placeholder="Leave blank for direct browser RAG, or enter https://your-backend.onrender.com">
-        </div>
-      </details>
       <div id="providerHelp" class="hint"></div>
     </section>
 
@@ -195,11 +189,6 @@
       <section id="resultsArea" aria-live="polite"></section>
     </main>
 
-    <!-- Non-intrusive Ad / Sponsor Slot -->
-    <aside class="ad-slot" aria-label="Sponsor or AdSense Placement">
-      <strong>Ad / Sponsor Placement Ready</strong> — Zero-cost deployment ready for Google AdSense or affiliate banners once paired with a free student custom domain (e.g., <code>.me</code> or <code>.tech</code> via GitHub Student Pack).
-    </aside>
-
     <!-- Indexable SEO Content Sections -->
     <section id="how-it-works" class="seo-grid">
       <article class="glass seo-card">
@@ -220,12 +209,16 @@
       <div class="glass">
         <h2 style="margin-top:0;">Frequently Asked Questions</h2>
         <div class="faq-item">
-          <h3>Why use my own API key?</h3>
-          <p>Bringing your own key eliminates shared rate limits so thousands of independent users can verify claims simultaneously at zero server cost, using Gemini free tier, Groq, OpenAI, OpenRouter, or local Ollama.</p>
+          <h3>How does TruthLens verify viral claims and WhatsApp forwards?</h3>
+          <p>TruthLens breaks multi-part messages into individual factual statements, searches live Wikipedia and web sources in both the claim's language and English, ranks authoritative sources higher, and requires cited evidence before issuing a verdict.</p>
         </div>
         <div class="faq-item">
-          <h3>How can I host TruthLens on my own domain for $0?</h3>
-          <p>Host this static SEO frontend free on GitHub Pages or Cloudflare Pages and attach a free <code>.me</code> or <code>.tech</code> domain via the GitHub Student Developer Pack for full search indexing and AdSense eligibility.</p>
+          <h3>Which languages and AI providers are supported?</h3>
+          <p>TruthLens supports English, Hindi (हिन्दी), Punjabi (ਪੰਜਾਬੀ), and other languages, and works with 15+ providers including Gemini, OpenAI, Anthropic Claude, Groq, Cerebras, DeepSeek, Mistral, OpenRouter, Together AI, xAI, Hugging Face, NVIDIA NIM, Fireworks AI, Perplexity, and custom Ollama/vLLM endpoints.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Is my API key stored on a server?</h3>
+          <p>No. Your API key remains strictly in your browser session storage, is never saved to disk or shared databases, and keeps your request quota completely isolated.</p>
         </div>
       </div>
     </section>
