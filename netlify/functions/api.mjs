@@ -201,7 +201,7 @@ async function searchWikipedia(query, lang) {
       text: p.extract.replace(/\s+/g, " ").trim().slice(0, idx === 0 ? 3200 : 1800),
       source: "wikipedia",
       credibility: 0.8,
-      rankBonus: 0.18 / (idx + 1),
+      rankBonus: 0.35 / (idx + 1),
     }));
   } catch {
     return [];
@@ -367,7 +367,7 @@ export default async (req) => {
         llmCfg,
         `Analyze this text for fact-checking. Detect language code ("en","hi","pa", etc.). ` +
         `Extract up to 3 checkable claims preserving negations strictly. ` +
-        `For queries_en/queries_orig, write up to 4 short encyclopedic keyword queries — ONE per key person, invention, event, or date in the claim (do NOT search the full sentence). ` +
+        `For queries_en/queries_orig, write up to 4 short exact Wikipedia-style entity queries (e.g. "Samurai", "Fax", "Abraham Lincoln") — ONE per key person, invention, event, or date in the claim (do NOT combine entities or search the full sentence). ` +
         `Return JSON only: {"lang":"en","claims":[{"claim":"...","subclaims":["..."],"queries_en":["..."],"queries_orig":["..."]}]}\n\nText: ${text}`
       );
       const lang = plan?.lang || "en";
